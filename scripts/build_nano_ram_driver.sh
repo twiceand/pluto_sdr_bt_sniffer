@@ -9,6 +9,10 @@ out="$root/build/nano-ram"
 if [[ ${1-} == --spi-iq ]]; then
     src="$root/build/nano-spi-iq-r3/driver"
     out="$src"
+elif [[ ${1-} == --scan ]]; then
+    src="$root/build/nano-scan/driver"
+    out="$src"
+    python3 "$root/fpga/scan/stage_driver.py"
 fi
 k="$fw/linux"
 test "$(cat "$k/include/config/kernel.release")" = 6.1.0-23073-gf3da30df6004-dirty
