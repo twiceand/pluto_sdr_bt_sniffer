@@ -33,6 +33,7 @@ ENGINE = """
   wire scan_write, scan_rx_run, scan_probe_busy, scan_armed, scan_ok;
   wire [3:0] scan_addr, scan_read_addr;
   wire [31:0] scan_data, scan_rdata;
+  wire safe_cs, safe_sck;
   wire legacy_own, legacy_cs, legacy_serial_bit, legacy_mosi;
   wire scan_own, scan_cs, scan_sck, scan_mosi;
   wire adc_pass, bb_pass, scan_flush, scan_bb, sample_valid;
@@ -49,6 +50,7 @@ ENGINE = """
     .addr(scan_addr), .read_addr(scan_read_addr), .data(scan_data),
     .cfg_ok(scan_ok), .rdata(scan_rdata), .rx_run(scan_rx_run),
     .probe_busy(scan_probe_busy), .ps_cs(probe_ps_cs), .ps_sck(probe_ps_sck),
+    .safe_cs(safe_cs), .safe_sck(safe_sck),
     .miso(probe_miso), .armed(scan_armed), .own(scan_own),
     .cs_n(scan_cs), .sck(scan_sck), .mosi(scan_mosi),
     .frame_busy(frame_busy), .frame_ready(frame_ready),
@@ -72,6 +74,10 @@ def extend_axi(src):
 
 def extend_top(src):
     src = replace(src, "  assign clear_fifo_pulse = ", ENGINE + "  assign clear_fifo_pulse = scan_flush | ")
+    # Use a single CDC boundary for the two PS outputs. The fixed probe's
+    # own extra qualification happens before its CS goes low.
+    src = replace(src, ".probe_ps_cs(probe_ps_cs), .probe_ps_sck(probe_ps_sck)",
+                  ".probe_ps_cs(safe_cs), .probe_ps_sck(safe_sck)")
     for port in ("own", "cs", "serial_bit", "mosi"):
         src = replace(src, f"(probe_{port})", f"(legacy_{port})")
     src = replace(src, "  btle_rx_axi u_axi (", "  btle_rx_axi u_axi (" + CONNECT)
@@ -90,6 +96,12 @@ def extend_top(src):
 
 def stage(source, work):
     adi, local = r3.stage(source, work)
+    # The RX-only build has no use for the four-channel transmit DDS.
+    # Preserve DAC DMA, MMIO, the sample interface and all RX processing.
+    bd = adi / "projects/pluto/system_bd.tcl"
+    anchor = "ad_ip_parameter axi_ad9361 CONFIG.ADC_INIT_DELAY 21"
+    write(bd, replace(read(bd), anchor, anchor + "\nad_ip_parameter axi_ad9361 CONFIG.DAC_DDS_DISABLE 1"))
+    shutil.copyfile(bd, OUT / "sources" / bd.name)
     verilog = work / "rx_source/verilog/pluto"
     for filename, transform in (("btle_rx_axi.v", extend_axi), ("btle_rx_pluto_top.v", extend_top)):
         path = verilog / filename

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 `timescale 1ns/1ps
 module tb_scan_engine;
+    wire safe_cs,safe_sck;
     bit clk,rst=1,bb_clk,bb_rst=1,adc_clk,adc_rst=1,cfg_write;
     bit [3:0] addr, read_addr=1; bit [31:0] data;
     wire cfg_ok; wire [31:0] rdata;

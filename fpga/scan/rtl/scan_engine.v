@@ -7,7 +7,7 @@ module scan_engine(
     input wire cfg_write, input wire [3:0] addr, read_addr,
     input wire [31:0] data, output wire cfg_ok, output reg [31:0] rdata,
     input wire rx_run, probe_busy, ps_cs,ps_sck,miso,
-    output wire armed,own,cs_n,sck,mosi,
+    output wire safe_cs,safe_sck,armed,own,cs_n,sck,mosi,
     input wire frame_busy,frame_ready,rearming,recovery_busy,soft_reset,
     output wire adc_pass,bb_pass,flush,enable_bb,
     input wire signed [15:0] i,q, input wire valid,
@@ -69,6 +69,7 @@ module scan_engine(
         .rewrite(rewrite),.target(target),.next_alc(next_alc),.valid(spi_valid),
         .tx(tx),.ready(ready),.done(done),.rx(rx),.busy(tuning),.success(success),.failed(failed));
     scan_spi spi(.clk(clk),.rst(rst),.grant(mode),.request(request),
+        .safe_cs(safe_cs),.safe_sck(safe_sck),
         .ps_cs(ps_cs),.ps_sck(ps_sck),.miso(miso),.valid(spi_valid),.tx(tx),
         .ready(ready),.own(own),.cs_n(cs_n),.sck(sck),.mosi(mosi),
         .done(done),.conflict(conflict),.rx(rx));
@@ -101,7 +102,7 @@ module scan_engine(
     rx_rssi meter(.clk(bb_clk),.rst(bb_rst),.clear(clear),.valid(valid && enable_bb),
         .i(i),.q(q),.power_mean(),.dbfs(db),.strobe(strobe));
     reg [13:0] mailbox;
-    reg publish, consumed;
+    reg publish, consumed, pub_settled;
     (* ASYNC_REG="TRUE" *) reg [1:0] pub_sync,ack_sync;
     (* ASYNC_REG="TRUE" *) reg [13:0] mail_a,mail_b;
     reg [14:0] measurement;
@@ -113,11 +114,12 @@ module scan_engine(
         end
     end
     always @(posedge clk) begin
+        pub_settled<=pub_sync[1];
         pub_sync<={pub_sync[0],publish};
         mail_a<=mailbox; mail_b<=mail_a;
-        if(rst) begin consumed<=0; pub_sync<=0; measurement<=0; end
-        else if(pub_sync[1]!=consumed) begin
-            consumed<=pub_sync[1]; measurement<={1'b1,mail_b};
+        if(rst) begin consumed<=0; pub_sync<=0; pub_settled<=0; measurement<=0; end
+        else if(pub_settled!=consumed) begin
+            consumed<=pub_settled; measurement<={1'b1,mail_b};
         end else if(!mode) measurement<=0;
     end
     always @* case(read_addr)

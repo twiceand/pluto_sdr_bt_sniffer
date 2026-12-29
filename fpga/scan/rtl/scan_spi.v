@@ -5,13 +5,15 @@
 module scan_spi(
     input wire clk, rst, grant, request, ps_cs, ps_sck, miso,
     input wire valid, input wire [23:0] tx,
-    output wire ready, output reg own, cs_n, sck, mosi,
+    output wire safe_cs, safe_sck, ready, output reg own, cs_n, sck, mosi,
     output reg done, conflict, output reg [7:0] rx
 );
     (* ASYNC_REG="TRUE" *) reg [1:0] cs_sync, ck_sync, di_sync;
     reg [2:0] quiet_count, div;
     reg [4:0] bits;
     reg [23:0] shift;
+    assign safe_cs=cs_sync[1];
+    assign safe_sck=ck_sync[1];
     wire idle = cs_sync[1] && !ck_sync[1];
     wire claim = request && grant;
     assign ready = own && claim && idle && !conflict && cs_n && !done;

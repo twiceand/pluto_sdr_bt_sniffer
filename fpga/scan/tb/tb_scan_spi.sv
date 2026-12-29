@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 `timescale 1ns/1ps
 module tb_scan_spi;
+    wire safe_cs,safe_sck;
     bit clk,rst=1,grant,request,ps_cs,ps_sck,miso,valid;
     bit [23:0] tx=24'h025a00, got;
     wire ready,own,cs_n,sck,mosi,done,conflict;
