@@ -20,6 +20,12 @@ try {
     if ($LASTEXITCODE) { throw 'XPM compilation failed' }
     & "$VivadoRoot/bin/xvlog.bat" --define BTLE_XPM_SIM @src "$stage/sources/btle_rx_bd_wrap.v" "$tb/axi_lite_bfm.v" "$VivadoRoot/data/verilog/src/glbl.v"
     if ($LASTEXITCODE) { throw 'RTL compilation failed' }
+    & "$VivadoRoot/bin/xvlog.bat" -sv "$tb/tb_iio_rx.sv"
+    if ($LASTEXITCODE) { throw 'Fixed-mode TB compilation failed' }
+    & "$VivadoRoot/bin/xelab.bat" -L btle_xpm -L unisims_ver -L unimacro_ver work.tb_iio_rx work.glbl -s fixed_rx
+    if ($LASTEXITCODE) { throw 'Fixed-mode elaboration failed' }
+    & "$VivadoRoot/bin/xsim.bat" fixed_rx -runall -log fixed.log
+    if ($LASTEXITCODE -or !(Select-String fixed.log -Pattern '^PASS IIO RX: 6/6' -Quiet) -or (Select-String fixed.log -Pattern 'Fatal:|ERROR:' -Quiet)) { throw 'Fixed RX failed' }
     & "$VivadoRoot/bin/xvlog.bat" -sv tb.sv
     if ($LASTEXITCODE) { throw 'TB compilation failed' }
     & "$VivadoRoot/bin/xelab.bat" -L btle_xpm -L unisims_ver -L unimacro_ver work.tb_iio_rx work.glbl -s scan_rx

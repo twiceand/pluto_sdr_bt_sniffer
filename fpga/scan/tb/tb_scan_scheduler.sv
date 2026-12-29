@@ -22,9 +22,10 @@ module tb_scan_scheduler;
     endtask
     initial begin
         tick(); rst=0; run=1; tick(); own=1;
-        one(0); one(1); one(2); one(0);
+        // Accelerated dwell and synthetic handshakes, not a board soak.
+        for(integer k=0;k<10000;k++) one(k%3);
         run=0; tick(); own=0; repeat(3) tick();
-        if(active || request || fault || hops!=4) $fatal;
+        if(active || request || fault || hops!=10000) $fatal;
         mask=5; run=1; tick(); own=1; one(0); one(2);
         wait(trigger); tick(); failed=1; tick(); failed=0;
         if(open_req || request || fault!=3) $fatal;
@@ -34,5 +35,5 @@ module tb_scan_scheduler;
         if(fault!=4 || request) $fatal;
         $display("PASS tb_scan_scheduler"); $finish;
     end
-    initial #5000 $fatal;
+    initial #3000000 $fatal;
 endmodule
