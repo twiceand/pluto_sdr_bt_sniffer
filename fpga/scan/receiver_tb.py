@@ -23,6 +23,17 @@ prefix = prefix.replace("    always #5 axi_clk = ~axi_clk;", """    always #5 ax
 """).replace("btle_rx_pluto_top dut (", """btle_rx_pluto_top dut (
         .probe_ps_cs(1'b1),.probe_ps_sck(1'b0),.probe_miso(miso),
         .probe_own(own),.probe_cs(cs_n),.probe_serial_bit(sck),.probe_mosi(mosi),""")
+# Deliberately exceed the 300 us dwell with a 350 us vector; the
+# scheduler must not truncate the already acquired Access Address.
+prefix = prefix.replace("        integer fi, fq, ni, nq, vi, vq, count;", """
+        integer fi, fq, ni, nq, vi, vq, count;
+        real angle, hz;
+        hz=(ch==38 ? 175000.0 : (ch==39 ? -200000.0 : 0.0));
+""").replace("            beat(vi, vq);", """
+            angle=6.283185307179586*hz*count/8000000.0;
+            beat($rtoi(vi*$cos(angle)-vq*$sin(angle)),
+                 $rtoi(vi*$sin(angle)+vq*$cos(angle)));
+""")
 suffix = """
     int k;
     reg [31:0] status, seqno, meta, last_tick, tick;
@@ -31,7 +42,8 @@ suffix = """
         repeat(20) @(negedge bb_clk); rst=0; repeat(120) @(negedge bb_clk);
         wr('h008,0); command(4); command(8); wr('h010,37); command(1); command(2);
         wr('h22c,1); wr('h20c,'h00b4b4); wr('h20c,'h01b0b0);
-        wr('h20c,'h02a6a6); wr('h20c,'h060000); wr('h210,7); wr('h208,45000);
+        wr('h20c,'h02a6a6); wr('h20c,'h060000); wr('h210,7); wr('h208,30000);
+        wr('h214,0); wr('h218,367002); wr('h21c,-419430);
         wr('h204,1);
         do rd('h204,status); while(!status[5]);
         wr('h008,1); wr('h204,3);
