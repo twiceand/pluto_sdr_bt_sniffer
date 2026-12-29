@@ -99,6 +99,19 @@ class HostTests(unittest.TestCase):
         self.assertEqual(read_pcap(self.pcap), [(50, 0, PACKETS[2])])
         self.assertNotEqual(self.replay().returncode, 0)
 
+    def test_requests_are_filtered_after_sequence_and_crc_checks(self):
+        scan = bytes([3, 12]) + bytes(range(12))
+        connect = bytes([5, 34]) + bytes(range(34))
+        self.binary.write_bytes(
+            frame(seq=0) + frame(scan + crc24(scan), seq=1)
+            + frame(connect + crc24(connect), seq=2)
+            + frame(scan + b"\0\0\0", seq=3) + frame(seq=4))
+        result = self.replay("--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("CH37 packets=2 status=0 bad_crc=1 invalid=0 drops=0 gaps=0 "
+                      "reordered=0 filtered_requests=2", result.stdout)
+        self.assertEqual(len(read_pcap(self.pcap)), 2)
+
     def test_truncation(self):
         self.binary.write_bytes(frame()[:-1])
         result = self.replay()
@@ -150,7 +163,7 @@ class HostTests(unittest.TestCase):
         closed = []
 
         @contextlib.contextmanager
-        def pluto_records(uri, channel):
+        def pluto_records(uri, channel, *, duration_s=None):
             self.assertEqual((uri, channel), ("test:", 37))
 
             def stream():

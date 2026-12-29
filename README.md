@@ -1,8 +1,26 @@
 # PlutoSDR · BTLE 广播接收移植
 
+[NANO SPI 与 ADC IQ 联调](fpga/spi_iq/README.md) · [FPGA 跳频 Roadmap](FPGA_SCAN_ROADMAP.md) · [FPGA 自主跳频扫描 CH37/38/39](FPGA_SCAN.md)（待实现；当前实机仍为固定单信道）。
+
+> **PlutoSDR NANO 用户请先看 [NANO 实机记录](NANO.md)。** NANO 使用 XC7Z010-CLG400。下方标准 Pluto 方案及 `build/pluto-iio/pluto.frm` 使用 CLG225，引脚分配不同，禁止给 NANO 加载。连接时显示的 Rev.B 来自固件，无法据此选择 FPGA 镜像。
+
+## 在这台 NANO 上接收
+
+已通过 RAM 临时加载和实机接收测试。保持供电时，在本目录运行以下命令。若断电重启，先按 [NANO 说明](NANO.md) 重新临时加载。不要向设备存储盘写镜像。
+
+```powershell
+. .\activate.ps1
+python doctor.py --ble
+python -B scripts/check_live.py --seconds 5
+```
+
+第三条按 37、38、39 顺序各接收约 5 秒，使用 TShark 和 Mergecap 复核并合并到 `build\nano-air-时间\nano-ble.pcap`。三段时间不重叠。单信道长时间接收请看 [NANO 说明](NANO.md)。此版本的 `doctor.py --rx` 原始 IQ DMA 会超时，BLE 接收走独立的 FPGA 队列。
+
+## 标准 ADALM-PLUTO
+
 本目录针对 ADALM-PLUTO Rev.B / Z7010、plutosdr-fw v0.39 和 BLE LE 1M。FPGA 从 AD936x 的 RX 数据通路提取广播包，经 AXI-Lite 寄存器队列交给 Linux。Windows 通过 USB IIO 接收记录，独立检查长度与 CRC，然后输出 Wireshark PCAP。只有接收功能接入了此移植。
 
-**状态为离线验证通过，实机尚未验收。** 当前连接的 Pluto 自报 v0.39-dirty，仅枚举 adm1177-iio 和 xadc，缺少 ad9361-phy。没有给设备刷写固件。新候选不保证能解决现有的 RF 初始化故障。早期定制镜像曾出现启动失败，排查时应先保留启动日志、核对硬件版本和恢复路径。见 [板级构建说明](BTLE/fpga/pluto/README.md) 和 [恢复记录](BTLE/fpga/pluto/restore_runbook.md)。
+**标准 CLG225 方案只做了离线验证。** 早期定制镜像曾出现启动失败。见 [板级构建说明](BTLE/fpga/pluto/README.md) 和 [恢复记录](BTLE/fpga/pluto/restore_runbook.md)。
 
 ## 先看接收结果
 

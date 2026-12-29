@@ -10,6 +10,7 @@ DATA, STATUS, RX_BAD_CRC = 1, 2, 3
 CHANNELS = (37, 38, 39)
 ADV_TYPES = {0: "ADV_IND", 1: "ADV_DIRECT_IND", 2: "ADV_NONCONN_IND",
              4: "SCAN_RSP", 6: "ADV_SCAN_IND"}
+REQUEST_LENGTHS = {3: 12, 5: 34}  # SCAN_REQ, CONNECT_IND on the same primary channels
 
 
 def crc24(pdu: bytes) -> bytes:
@@ -67,7 +68,9 @@ class Record:
             return "crc"
         if self.kind != DATA or not 11 <= self.length <= 42:
             return "format"
-        if self.data[1] + 5 != self.length or self.pdu_type not in ADV_TYPES:
+        if self.data[1] + 5 != self.length or self.pdu_type > 6:
+            return "format"
+        if self.pdu_type in REQUEST_LENGTHS and self.data[1] != REQUEST_LENGTHS[self.pdu_type]:
             return "format"
         if self.pdu_type == 1 and self.data[1] != 12:
             return "format"
@@ -77,6 +80,8 @@ class Record:
 
     def describe(self):
         address = self.data[2:8][::-1].hex(":")
+        if self.pdu_type in REQUEST_LENGTHS:
+            return f"CH{self.channel} " + ("SCAN_REQ" if self.pdu_type == 3 else "CONNECT_IND")
         # ADV_DIRECT_IND contains TargetA in place of AdvData.
         name = "" if self.pdu_type == 1 else local_name(self.packet[8:-3])
         return f"CH{self.channel} {address} {ADV_TYPES[self.pdu_type]} name={name!r}"

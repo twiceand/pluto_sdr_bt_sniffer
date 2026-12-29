@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import doctor
-from host.pluto import SLOT, normalize, pluto_records
+from host.pluto import SLOT, normalize, pluto_records, _stream, tune
 from host.records import RECORD, Record, STATUS
 
 GOOD = bytes.fromhex("420d0605040302c10609506c75746f14f5bc")
@@ -52,6 +52,39 @@ class FakeIIO:
 
 
 class PlutoIIOTests(TestCase):
+    def test_only_rx_lo_allows_small_pll_rounding(self):
+        class Rounded:
+            def __init__(self, offset):
+                self.offset = offset
+                self._value = "2400000000"
+
+            @property
+            def value(self):
+                return self._value
+
+            @value.setter
+            def value(self, requested):
+                self._value = str(int(requested) + (0 if requested == "2400000000" else self.offset))
+
+        hw = FakeIIO()
+        hw.lo.attrs["frequency"] = Rounded(-2)
+        with tune(hw.phy, hw.rx, 37):
+            self.assertEqual(hw.lo.attrs["frequency"].value, "2401999998")
+        self.assertEqual(hw.lo.attrs["frequency"].value, "2400000000")
+        hw.lo.attrs["frequency"] = Rounded(25)
+        with self.assertRaisesRegex(RuntimeError, "readback mismatch"), tune(hw.phy, hw.rx, 37):
+            self.fail("large tuning error accepted")
+        hw.chan.attrs["sampling_frequency"] = Rounded(-2)
+        with self.assertRaisesRegex(RuntimeError, "readback mismatch"), tune(hw.phy, hw.rx, 37):
+            self.fail("sample clock must remain exact")
+
+    def test_bounded_live_read_drains_final_block(self):
+        hw = FakeIIO()
+        buf = NS(refill=lambda: None, read=lambda: slot(37) + slot(37, seq=10))
+        with patch("host.pluto.time.monotonic", side_effect=[20.0, 21.1]):
+            rows = list(_stream(buf, hw.rx, 37, 1.0))
+        self.assertEqual([Record(*RECORD.unpack(row)).seq for row in rows], [9, 10])
+
     def test_slot_layout_and_time(self):
         for ch in (37, 38, 39):
             record = Record(*RECORD.unpack(normalize(slot(ch), ch, drops=2)))
@@ -89,6 +122,36 @@ class PlutoIIOTests(TestCase):
             with pluto_records("usb:test", 39):
                 self.fail()
         self.assertEqual(hw.tx.attrs["powerdown"].value, "0")
+
+    def test_release_buffer_before_retune_on_error(self):
+        for refill_error in (True, False):
+            with self.subTest(refill_error=refill_error):
+                hw = FakeIIO()
+                selector = hw.rx.attrs["channel"]
+                released = []
+
+                class Buffer:
+                    def __init__(self, *args):
+                        pass
+
+                    def refill(self):
+                        if refill_error:
+                            raise OSError("timeout")
+
+                    def read(self):
+                        return slot(38)
+
+                    def __del__(self):
+                        released.append(selector.value)
+
+                hw.Buffer = Buffer
+                hw.rx.attrs["iq_overflows"].value = "1"
+                with patch.dict(sys.modules, {"iio": hw}), self.assertRaises(
+                        OSError if refill_error else RuntimeError):
+                    with pluto_records("usb:test", 38) as stream:
+                        next(stream)
+                self.assertEqual(released, ["38"])
+                self.assertEqual(selector.value, "37")
 
     def test_read_only_doctor_and_rx_fault(self):
         hw = FakeIIO()

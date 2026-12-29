@@ -2,6 +2,7 @@
 """Classic nanosecond PCAP with Wireshark's BLE link-layer RF pseudo-header."""
 
 from contextlib import AbstractContextManager
+import os
 from pathlib import Path
 from struct import pack
 
@@ -17,8 +18,13 @@ _HEADER = pack("<IHHIIII", 0xA1B23C4D, 2, 4, 0, 0, 65535, 256)
 class PcapWriter(AbstractContextManager):
     """Create a new capture without overwriting an existing file."""
 
-    def __init__(self, path: str | Path):
-        self._file = open(path, "xb")
+    def __init__(self, path: str | Path, *, fifo=False):
+        if fifo:
+            # Connect to an existing extcap pipe; never create or truncate it.
+            fd = os.open(path, os.O_WRONLY | getattr(os, "O_BINARY", 0))
+            self._file = os.fdopen(fd, "wb", buffering=0)
+        else:
+            self._file = open(path, "xb")
         try:
             self._file.write(_HEADER)
             self._file.flush()

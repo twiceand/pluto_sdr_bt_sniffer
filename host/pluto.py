@@ -7,6 +7,7 @@ import os
 from struct import Struct
 import sys
 import time
+import traceback
 
 from doctor import choose_usb
 from .records import DATA, STATUS, RECORD, RX_BAD_CRC
@@ -28,9 +29,11 @@ def normalize(raw, channel, drops=0):
                        drops, data, b"\0\0")
 
 
-def _write(attr, expected):
+def _write(attr, expected, *, tolerance_hz=0):
     attr.value = str(expected)
     actual = attr.value.strip()
+    if tolerance_hz and actual.isdecimal() and abs(int(actual) - int(expected)) <= tolerance_hz:
+        return
     if actual != str(expected):
         raise RuntimeError(f"IIO readback mismatch: expected {expected}, got {actual}")
 
@@ -45,11 +48,14 @@ def _attr(device, channel, name, output=False):
 @contextmanager
 def tune(phy, rx, channel):
     """Set a fixed RX channel. Restore RX controls on failure or exit. Never enable TX."""
+    # The AD9363 fractional synthesizer reports 2,401,999,998 Hz after a
+    # 2,402,000,000 Hz request on the Nano. Only the RX LO has this allowance.
+    rx_lo = _attr(phy, "altvoltage0", "frequency", True)
     settings = [
         (_attr(phy, "voltage0", "sampling_frequency"), 8_000_000),
         (_attr(phy, "voltage0", "rf_bandwidth"), 2_000_000),
         (_attr(phy, "voltage0", "gain_control_mode"), "fast_attack"),
-        (_attr(phy, "altvoltage0", "frequency", True), LO[channel]),
+        (rx_lo, LO[channel]),
     ]
     powerdown = _attr(phy, "altvoltage1", "powerdown", True)
     previous = [attr.value.strip() for attr, _ in settings]
@@ -63,7 +69,7 @@ def tune(phy, rx, channel):
         for (attr, value), old in zip(settings, previous):
             if old != str(value):
                 changed.append((attr, old))
-                _write(attr, value)
+                _write(attr, value, tolerance_hz=10 if attr is rx_lo else 0)
         time.sleep(0.010)
         if powerdown.value.strip() != "1":
             raise RuntimeError("TX LO is not powered down")
@@ -71,21 +77,36 @@ def tune(phy, rx, channel):
     finally:
         for attr, old in changed + [(selector, old_channel)]:
             try:
-                _write(attr, old)
+                _write(attr, old, tolerance_hz=10 if attr is rx_lo else 0)
             except (OSError, RuntimeError) as exc:
                 print(f"Warning: restoring RX setting failed: {exc}", file=sys.stderr)
 
 
-def _stream(buf, rx, channel):
+def _stream(buf, rx, channel, duration_s=None):
+    # pylibiio 0.26 closes a buffer on its last reference. An exception in
+    # refill() or in a health check can retain it via traceback frame locals,
+    # keeping the device busy while tune() restores the previous channel.
+    try:
+        yield from _read_slots(buf, rx, channel, duration_s)
+    except (Exception, KeyboardInterrupt) as exc:
+        traceback.clear_frames(exc.__traceback__)
+        raise
+    finally:
+        del buf
+
+
+def _read_slots(buf, rx, channel, duration_s):
     last_check = 0.
     drops = 0
+    deadline = None if duration_s is None else time.monotonic() + duration_s
     while True:
         buf.refill()
         block = buf.read()
         if not block or len(block) % SLOT.size:
             raise RuntimeError(f"bad IIO transfer size {len(block)}")
         now = time.monotonic()
-        if now - last_check >= 1.0:
+        done = deadline is not None and now >= deadline
+        if done or now - last_check >= 1.0:
             last_check = now
             values = {k: int(rx.attrs[k].value) for k in
                       ("queue_drops", "host_drops", "iq_overflows", "fault", "io_errors")}
@@ -94,10 +115,12 @@ def _stream(buf, rx, channel):
             drops = (values["queue_drops"] + values["host_drops"]) & 0xFFFFFFFF
         for offset in range(0, len(block), SLOT.size):
             yield normalize(block[offset:offset + SLOT.size], channel, drops)
+        if done:
+            return
 
 
 @contextmanager
-def pluto_records(uri, channel):
+def pluto_records(uri, channel, *, duration_s=None):
     if channel not in LO:
         raise ValueError("expected CH37, CH38 or CH39")
     native = Path(sys.prefix) / "iio" / "Windows-VS-2019-x64"
@@ -127,7 +150,7 @@ def pluto_records(uri, channel):
         with tune(phy, rx, channel):
             # Idle heartbeat every 100 ms bounds wait for a block. No raw IQ transfer.
             buf = iio.Buffer(rx, 4, False)
-            stream = _stream(buf, rx, channel)
+            stream = _stream(buf, rx, channel, duration_s)
             try:
                 yield stream
             finally:

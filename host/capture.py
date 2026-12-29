@@ -10,7 +10,7 @@ import time
 
 from ble_pcap import PcapWriter
 from .ndjson import ndjson_records
-from .records import CHANNELS, RECORD, STATUS, Record
+from .records import CHANNELS, RECORD, REQUEST_LENGTHS, STATUS, Record
 
 
 TICK_NS = 10  # Normalized host time base. Native Pluto ticks use 16 MHz.
@@ -25,6 +25,7 @@ class Stats:
     drops: int = 0
     gaps: int = 0
     reordered: int = 0
+    filtered_requests: int = 0
     expected: int | None = 0
 
     def accept(self, record, error, binary):
@@ -49,6 +50,11 @@ class Stats:
                 self.reordered += 1
         if error == "crc":
             self.bad_crc += 1
+            return False
+        # Both types consume an FPGA queue sequence number. Keep the PCAP
+        # scoped to advertising and scan responses, while preserving continuity.
+        if record.pdu_type in REQUEST_LENGTHS:
+            self.filtered_requests += 1
             return False
         return True
 
@@ -108,6 +114,7 @@ def main(argv=None):
     select.add_argument("--replay", type=Path, metavar="FILE", help="64-byte FPGA records")
     select.add_argument("--ndjson", metavar="FILE", help="Pluto v1 NDJSON session, '-' for stdin")
     select.add_argument("--live", action="store_true", help="read the Pluto receiver")
+    parser.add_argument("--duration-s", type=float, help="stop live RX after this many seconds (at block end)")
     parser.add_argument("--channel", type=int, choices=CHANNELS, help="live channel (default 37)")
     parser.add_argument("--uri", help="live IIO device URI")
     parser.add_argument("-o", "--output", type=Path, required=True, help="new PCAP file")
@@ -117,6 +124,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not args.live and (args.uri is not None or args.channel is not None):
         parser.error("--uri and --channel require --live")
+    if args.duration_s is not None and (not args.live or not 0 < args.duration_s <= 3600):
+        parser.error("--duration-s requires --live and a positive value up to 3600")
     if args.start_ns is not None and not 0 <= args.start_ns < (1 << 32) * 1_000_000_000:
         parser.error("--start-ns is outside the PCAP timestamp range")
 
@@ -131,7 +140,7 @@ def main(argv=None):
         if args.live:
             # Replaying records needs only the Python standard library.
             from .pluto import pluto_records
-            source = pluto_records(args.uri, args.channel or 37)
+            source = pluto_records(args.uri, args.channel or 37, duration_s=args.duration_s)
         elif args.ndjson is not None:
             source = (nullcontext(sys.stdin) if streaming
                       else open(args.ndjson, encoding="utf-8-sig"))
@@ -151,7 +160,7 @@ def main(argv=None):
     for channel, s in stats.items():
         details = f" drops={s.drops} gaps={s.gaps} reordered={s.reordered}" if binary else ""
         print(f"CH{channel} packets={s.packets} status={s.status} bad_crc={s.bad_crc}"
-              f" invalid={s.invalid}{details}")
+              f" invalid={s.invalid}{details} filtered_requests={s.filtered_requests}")
     if unknown:
         print(f"invalid_channel={unknown}")
     return 0

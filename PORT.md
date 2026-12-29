@@ -1,10 +1,12 @@
 # 将 BTLE 接入当前 PlutoSDR 工程
 
+> 本文记录标准 CLG225 版移植。当前实机为 CLG400 封装的 PlutoSDR NANO，见 [NANO 实机记录](NANO.md)。不要将这里的 CLG225 固件或旧 ZIP 中的 bitstream 加载到 NANO。
+
 本次移植只接入 BLE LE 1M 主广播信道的接收链路。Windows 端入口为 [host/capture.py](host/capture.py)，候选固件入口为 [scripts/build_iio.sh](scripts/build_iio.sh)。[README](README.md) 包含安装和运行命令。
 
 ## 来源和分工
 
-- [JiaoXianjun/BTLE](https://github.com/JiaoXianjun/BTLE/tree/85401861e8f4b04b90cbaa0394c0f9d45ed02f18) 的基准提交为 `85401861e8f4b04b90cbaa0394c0f9d45ed02f18`。从本机 `C:\Users\weeks\BTLE` 的同一基线迁入原有 Pluto RTL、板级设计、UIO 程序、CLI 和回归数据。当前 `BTLE` 是独立 Git 工作树，移植提交为 `8c99428bae991c3328b29009b05868ab80ec8aaa`。外层 Zephyr 仓库保存了对应的[增量 Git 包](btle-pluto.bundle)。
+- [JiaoXianjun/BTLE](https://github.com/JiaoXianjun/BTLE/tree/85401861e8f4b04b90cbaa0394c0f9d45ed02f18) 的基准提交为 `85401861e8f4b04b90cbaa0394c0f9d45ed02f18`。从本机 `C:\Users\weeks\BTLE` 的同一基线迁入原有 Pluto RTL、板级设计、UIO 程序、CLI 和回归数据。当前 `BTLE` 是独立 Git 工作树，移植提交为 `81465f6180347b00ad2611cea593947a5c610c03`。外层 Zephyr 仓库保存了对应的[增量 Git 包](btle-pluto.bundle)。
 - [接收 RTL](BTLE/verilog/pluto/btle_rx_pluto_top.v) 处理成对 IQ、跨时钟传输、GFSK 解调、广播访问地址检测、去白化、CRC 和排队。设计以 8 MSPS 接收，16 MHz 基带，采样相位掩码 `0x11`。AXI-Lite 窗口从 `0x43c00000` 开始，长 4096 字节。32 个队列槽各占 64 字节。
 - [Linux IIO 驱动](BTLE/firmware/pluto/iio/README.md) 通过寄存器启动接收、读取队首并按序号弹出，经 `ble-adv-rx` 和系统 iiod 上传原始记录。空闲时每约 100 ms 上传一条零长度心跳。该版本没有在开机时访问这一组 AXI 寄存器。原 UIO 版本留作对照，两种驱动不能同时占用相同地址。
 - [Windows 适配层](host/pluto.py) 配置接收频点并读取 USB IIO。每条记录的时间是检测到广播访问地址时的硬件计数。上位机转换为 10 ns 单位，舍入误差最大 5 ns。实时模式用首个有效包的主机接收时间估计起点，未与 UTC 同步。主机独立复核 PDU 长度和 CRC 后生成纳秒 PCAP。
@@ -50,9 +52,9 @@ Get-FileHash -Algorithm SHA256 build/pluto-iio/pluto.frm
 
 构建在 WSL 临时目录中进行，成功后更新本工程的 `build/pluto-iio`。脚本不写设备，也不生成引导程序。当前 [pluto.frm](build/pluto-iio/pluto.frm) 为 12,136,828 字节，SHA-256 为 `a0ba0e0ba89615a4a995a5577b160bdb27ce4c4fee5b237d53a8d4f158f09e0f`。详见[本次清单](build/pluto-iio/verification.json)。重建时间等元数据可能改变哈希。历史目录 `BTLE/fpga/pluto/out/candidates/20261220_cdc` 是旧 UIO 方案。
 
-## 实机尚待验证
+## 原 CLG225 工程的验证边界
 
-当前设备报告 Rev.B、Z7010、v0.39-dirty。USB IIO 仅出现 `adm1177-iio` 和 `xadc`，缺少 `ad9361-phy`、`cf-ad9361-lpc`、`cf-ad9361-dds-core-lpc` 和 `ble-adv-rx`。缺失射频节点的原因尚不明确。本次没有刷写、重启或进行空口接收验证。
+最初连接的设备报告 Rev.B、Z7010、v0.39-dirty，USB IIO 只出现 `adm1177-iio` 和 `xadc`。后来确认这台设备为 CLG400 NANO，临时加载匹配的 PL 及模块后已完成空口接收，见 [NANO 记录](NANO.md)。以下步骤仍适用于另行验证标准 CLG225 板。
 
 1. 先保留 COM19 启动记录，核查硬件版本、实际加载的 FPGA、设备树和 AD936x 探测。早期自定义镜像有启动失败记录，先核对[恢复路径](BTLE/fpga/pluto/restore_runbook.md)。
 2. 用 `python doctor.py --ble` 只检查枚举和 64 字节扫描格式。驱动注册本身不能证明 FPGA 匹配，也不能保证 AXI 响应。未核实镜像与时钟前不要启动缓冲区。
