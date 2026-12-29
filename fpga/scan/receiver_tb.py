@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Reuse the original ADI AXI BFM tasks and run the real receive/queue path."""
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+source = (ROOT / "BTLE/verilog/pluto/tb/tb_iio_rx.sv").read_text()
+prefix = source.split("    integer ch, frame, word_idx, fd;")[0]
+assert "task automatic send_packet" in prefix
+prefix = prefix.replace("    always #5 axi_clk = ~axi_clk;", """    always #5 axi_clk = ~axi_clk;
+    wire own, cs_n, sck, mosi;
+    bit miso;
+    bit [23:0] op;
+    bit [7:0] selected, answer;
+    int n;
+    always @(negedge cs_n) begin n=0; op=0; end
+    always @(posedge sck) begin
+        if(n==16) answer=op[15:0]==16'h025a ? selected : 8'd2;
+        miso<=#8 answer[7-n%8];
+    end
+    always @(negedge sck) if(!rst) begin op={op[22:0],mosi}; n++; end
+    always @(posedge cs_n) if(!rst && op[23:8]==16'h825a) selected=op[7:0];
+""").replace("btle_rx_pluto_top dut (", """btle_rx_pluto_top dut (
+        .probe_ps_cs(1'b1),.probe_ps_sck(1'b0),.probe_miso(miso),
+        .probe_own(own),.probe_cs(cs_n),.probe_serial_bit(sck),.probe_mosi(mosi),""")
+suffix = """
+    int k;
+    reg [31:0] status, seqno, meta, last_tick, tick;
+    initial #5000000 $fatal(1,"receiver timeout");
+    initial begin
+        repeat(20) @(negedge bb_clk); rst=0; repeat(120) @(negedge bb_clk);
+        wr('h008,0); command(4); command(8); wr('h010,37); command(1); command(2);
+        wr('h22c,1); wr('h20c,'h00b4b4); wr('h20c,'h01b0b0);
+        wr('h20c,'h02a6a6); wr('h20c,'h060000); wr('h210,7); wr('h208,45000);
+        wr('h204,1);
+        do rd('h204,status); while(!status[5]);
+        wr('h008,1); wr('h204,3);
+        for(k=0;k<4;k++) begin
+            do rd('h204,status); while(!status[4] || status[13:12]!=k%3);
+            if(!own || selected!=1+32*(k%3)) $fatal(1,"LO mismatch");
+            repeat(16) beat(0,0);
+            send_packet(37+k%3);
+            repeat(200) beat(0,0);
+            check_reg('h020,k+1);
+        end
+        wr('h204,1); do rd('h204,status); while(status[3:2]!=0);
+        if(status[19:16] || own) $fatal(1,"bad stop");
+        wr('h008,0); wr('h204,0); command(16);
+        check_reg('h030,0); check_reg('h04c,0); check_reg('h050,0);
+        check_reg('h03c,4); check_reg('h020,4);
+        last_tick=0;
+        for(k=0;k<4;k++) begin
+            rd('h100,seqno); rd('h104,meta); rd('h108,tick); check_reg('h110,k+1);
+            if(meta[7:0]!=37+k%3 || meta[15:8]!=3 || tick<=last_tick || seqno!=k)
+                $fatal(1,"bad metadata %h seq=%d tick=%d",meta,seqno,tick);
+            last_tick=tick; wr('h024,seqno);
+        end
+        check_reg('h020,0);
+        $display("PASS scan RX: 4/4 CRC-good ordered slots"); $finish;
+    end
+endmodule
+"""
+Path(sys.argv[1]).write_text(prefix + suffix, encoding="utf8")
