@@ -1,6 +1,6 @@
 # PlutoSDR · BTLE 广播接收移植
 
-[NANO SPI 与 ADC IQ 联调](fpga/spi_iq/README.md) · [FPGA 跳频 Roadmap](FPGA_SCAN_ROADMAP.md) · [FPGA 自主跳频扫描 CH37/38/39](FPGA_SCAN.md)（待实现；当前实机仍为固定单信道）。
+[NANO SPI 与 ADC IQ 联调](fpga/spi_iq/README.md) · [FPGA 跳频 Roadmap](FPGA_SCAN_ROADMAP.md) · [FPGA 自主跳频扫描 CH37/38/39](FPGA_SCAN.md) · [扫描版 RTL、寄存器与测试](fpga/scan/README.md)（独立构建，Wireshark 仍为固定单信道）。
 
 > **PlutoSDR NANO 用户请先看 [NANO 实机记录](NANO.md)。** NANO 使用 XC7Z010-CLG400。下方标准 Pluto 方案及 `build/pluto-iio/pluto.frm` 使用 CLG225，引脚分配不同，禁止给 NANO 加载。连接时显示的 Rev.B 来自固件，无法据此选择 FPGA 镜像。
 

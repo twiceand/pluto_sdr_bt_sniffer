@@ -1,6 +1,6 @@
 # PlutoSDR NANO｜FPGA 自主跳频扫描
 
-2026-12-29 · 架构决策，尚未实现 · XC7Z010-CLG400-1 + AD9363
+2026-12-29 · 架构决策，实施进度见[扫描路线图](FPGA_SCAN_ROADMAP.md) · XC7Z010-CLG400-1 + AD9363
 
 **一次启动，PL 自主执行 CH37 → CH38 → CH39 → CH37。** 每跳不经过 PC、Linux 调度或 ARM SPI 调用。单本振分时接收，不是三信道同时监听，也不是连接态 CSA 跳频。保留固定信道模式作为默认及回退路径。现有证据见 [B3 实机记录](NANO.md)。
 
@@ -72,7 +72,7 @@ PC Extcap → USB IIO → PS Linux ──AXI──→ 配置影子寄存器 / ST
 3. **闭环测试**：持续扫描并并行上传，记录每跳从关门到有效开门的 P50/P95/P99/最大值，另计等待帧尾时间。目标 P99 ≤100 µs，未实测。三个 10 ms 窗口若各切换 100 µs 且无延长，周期为 30.3 ms。有效接收时间占比不等于空口捕获率。
 4. **对账与恢复**：排空后逐信道核对 FPGA 好包、主机过滤、PCAP、明确丢弃及在途数；用已知发包数单独评估漏包。测试拔线、停止重启和固定模式回退，确认 SPI 归还、TX 保持关闭、旧包时间戳不回退。
 
-## 6. AD9363 RX SPI 命令表（驱动核对，尚未板测）
+## 6. AD9363 RX SPI 命令表（PS 已验证召回，PL 结果单独验收）
 
 依据本机 v0.39 Linux 的 arch/arm/boot/dts/zynq-pluto-sdr.dtsi（adi,ad9363a 节点）与 drivers/iio/adc/ad9361.c 的 ad9361_fastlock_recall、ad9361_fastlock_prepare 及寄存器定义。设备树上限 10 MHz，Mode 1（CPOL=0，CPHA=1），不是 QSPI Flash 的 50 MHz。PL 首版 100 MHz 每 5 拍翻转 SCLK，MSB 先行，CSN 低覆盖完整 24 位；上升沿更新、下降沿采样。单字节写命令为 0x8000 | (addr & 0x3FF)，读为 addr & 0x3FF，高字节先发；第三字节为写数据或读占位。24 拍为 2.4 µs，不含片选间隔、锁定和稳定时间。
 
