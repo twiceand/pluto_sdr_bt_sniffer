@@ -32,6 +32,15 @@ if {[catch {
         set sync [get_cells -quiet -hier -filter "NAME =~ */u_probe/${signal}_reg* && ASYNC_REG == 1"]
         if {[llength $sync]!=2} {error "Missing two-stage $signal CDC"}
     }
+    if {[info exists ::env(BTLE_SCAN_AUDIT)] && $::env(BTLE_SCAN_AUDIT) eq "1"} {
+        set info [open scan_sync.txt w]
+        foreach signal {cs_sync ck_sync di_sync enable_adc ack_bb req_sync mode_sync close_sync open_sync} {
+            set regs [get_cells -quiet -hier -filter "NAME =~ */u_scan/*/${signal}_reg* && ASYNC_REG == 1"]
+            if {[llength $regs] != 2} {error "Missing two-stage scan synchronizer $signal"}
+            puts $info "$signal $regs"
+        }
+        close $info
+    }
     set targets [open critical_targets.tsv r]
     set bounds [open critical_bounds.tsv w]
     set count 0

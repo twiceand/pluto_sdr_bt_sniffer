@@ -31,30 +31,45 @@ def audit_design(stage):
     return project
 
 
-def verify():
-    info, _, pl = check_fpga(OUT, spi_iq=True)
+def verify(scan=False):
+    info, _, pl = check_fpga(OUT, spi_iq=True, scan=scan)
     for stage in ("b2", "b3"):
         audit_design(stage)
+        if scan:
+            bd = read_meta(OUT / stage / "system.bd")["design"]
+            params = bd["components"]["axi_ad9361"]["parameters"]
+            require(params["DAC_DDS_DISABLE"]["value"] == "1", "expected RX-only scan build")
     src = OUT / "sources"
     wrap = build.PLUTO / "hdl/btle_rx_bd_wrap.v"
     expected = extend(wrap.name, build.read(wrap)) + "\n" + build.read(HERE / "rx_probe_spi.v")
+    if scan:
+        from fpga.scan.build_scan import HERE as scan_dir
+        from fpga.scan.stage_driver import generate
+        expected += "\n" + "\n".join(build.read(f) for f in sorted((scan_dir / "rtl").glob("*.v")))
+        require(build.read(DRIVER / "ble_adv_rx.c") == generate(), "stale scan driver")
     require(build.read(src / wrap.name) == expected, "changed SPI probe or wrapper")
     module = module_check(DRIVER, DRIVER / "ble_adv_rx.c")
     require(b"rx_probe\0" in module, "wrong SPI driver")
     require(build.read(HERE / "rx_probe.inc").strip() in build.read(DRIVER / "ble_adv_rx.c"),
             "stale driver source")
     info["module_sha256"] = sha(module)
-    info["variant"] = "nano-spi-iq-r3"
+    if scan:
+        require(b"scan_test\0" in module, "not the scan driver")
+    info["variant"] = "nano-scan" if scan else "nano-spi-iq-r3"
     return info, pl, module
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", default="COM19")
+    parser.add_argument("--scan", action="store_true", help="select the separate FPGA scan build")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--audit", action="store_true")
     mode.add_argument("--load", action="store_true")
     args = parser.parse_args()
+    if args.scan:
+        from fpga.scan.build_scan import OUT
+        DRIVER = OUT / "driver"
     if args.audit:
         audit_design("b2")
         project = audit_design("b3")
@@ -62,7 +77,7 @@ if __name__ == "__main__":
         audit.audit_io(project)
         from fpga.spi_iq.audit_probe import audit_probe
         audit_probe(OUT, build.PLUTO, HERE)
-    info, pl, driver = verify()
+    info, pl, driver = verify(scan=args.scan)
     manifest = OUT / "verified.json"
     if args.load:
         require(read_meta(manifest) == info, "run offline verification again")
