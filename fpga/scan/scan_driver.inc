@@ -69,8 +69,7 @@ static int scan_once(struct ble_rx *rx, struct scan_result *r,
         return ret;
     writel(0, rx->regs + BTLE_REG_IRQ_ENABLE);
     writel(37, rx->regs + BTLE_REG_CHANNEL_SHADOW);
-    ret = ble_command(rx, BTLE_CMD_CLEAR_QUEUE) ?: ble_command(rx, BTLE_CMD_CLEAR_STATS) ?:
-          ble_command(rx, BTLE_CMD_APPLY_CFG) ?: ble_command(rx, BTLE_CMD_RESET_RX);
+    ret = ble_command(rx, BTLE_CMD_CLEAR_QUEUE) ?: ble_command(rx, BTLE_CMD_APPLY_CFG);
     if (ret)
         return ret;
     writel(1, rx->regs + SC_CLEAR);
@@ -88,6 +87,13 @@ static int scan_once(struct ble_rx *rx, struct scan_result *r,
     if (ret || (status & 0x3c0) != 0x3c0) {
         writel(0, rx->regs + SC_CTL);
         return ret ?: -EIO;
+    }
+    /* Fixed mode writes IQ even when RUN is low. Only reset and begin
+     * accounting after the ADC gate has closed and the FIFO has drained. */
+    ret = ble_command(rx, BTLE_CMD_RESET_RX) ?: ble_command(rx, BTLE_CMD_CLEAR_STATS);
+    if (ret) {
+        writel(0, rx->regs + SC_CTL);
+        return ret;
     }
     ret = ble_run(rx, true);
     if (!ret) {
@@ -115,8 +121,10 @@ static int scan_once(struct ble_rx *rx, struct scan_result *r,
     stop = ble_run(rx, false) ?: stop;
     if (stop)
         return stop;
-    writel(0, rx->regs + SC_CTL);
+    /* Capture sticky faults and counters before fixed mode resumes writes.
+     * Release the gate even when the final snapshot fails. */
     ret = ret ?: scan_drain(rx, r) ?: ble_snapshot(rx);
+    writel(0, rx->regs + SC_CTL);
     return ret ?: (r->hops < 90 || (status & SC_ERROR) ? -EIO : 0);
 }
 

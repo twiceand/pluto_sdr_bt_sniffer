@@ -40,12 +40,22 @@ suffix = """
     initial #5000000 $fatal(1,"receiver timeout");
     initial begin
         repeat(20) @(negedge bb_clk); rst=0; repeat(120) @(negedge bb_clk);
-        wr('h008,0); command(4); command(8); wr('h010,37); command(1); command(2);
+        wr('h008,0); command(4); wr('h010,37); command(1);
+        // Reproduce the old accounting boundary: ADC writes continue while
+        // idle. A receiver reset clears the fault but not the accumulated count.
+        command(8);
+        repeat(1400) beat(0,0);
+        command(2); command(16);
+        rd('h04c,status); if(status!=1) $fatal(1,"expected an idle overflow, got %d",status);
+        check_reg('h030,0);
         wr('h22c,1); wr('h20c,'h00b4b4); wr('h20c,'h01b0b0);
         wr('h20c,'h02a6a6); wr('h20c,'h060000); wr('h210,7); wr('h208,30000);
         wr('h214,0); wr('h218,367002); wr('h21c,-419430);
         wr('h204,1);
         do rd('h204,status); while(!status[5]);
+        // New boundary: reset and clear only after CLOSED.
+        command(2); command(8);
+        repeat(1400) beat(0,0);
         wr('h008,1); wr('h204,3);
         for(k=0;k<4;k++) begin
             do rd('h204,status); while(!status[4] || status[13:12]!=k%3);
@@ -57,7 +67,10 @@ suffix = """
         end
         wr('h204,1); do rd('h204,status); while(status[3:2]!=0);
         if(status[19:16] || own) $fatal(1,"bad stop");
-        wr('h008,0); wr('h204,0); command(16);
+        wr('h008,0);
+        repeat(1400) beat(0,0);
+        command(16); check_reg('h030,0);
+        wr('h204,0);
         check_reg('h030,0); check_reg('h04c,0); check_reg('h050,0);
         check_reg('h03c,4); check_reg('h020,4);
         last_tick=0;
