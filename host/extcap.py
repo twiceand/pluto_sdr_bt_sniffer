@@ -7,6 +7,7 @@ import sys
 from ble_pcap import PcapWriter
 from .capture import Stats, binary_records, capture
 from .records import CHANNELS
+from .toolbar import advertise_controls, toolbar
 from .pluto import pluto_records, scan_available
 
 INTERFACE = "pluto_ble"
@@ -28,6 +29,8 @@ def main(argv=None):
     parser.add_argument("--extcap-version", nargs="?")
     parser.add_argument("--extcap-interface", choices=[INTERFACE, AUTO])
     parser.add_argument("--fifo")
+    parser.add_argument("--extcap-control-in")
+    parser.add_argument("--extcap-control-out")
     parser.add_argument("--channel", type=int, choices=CHANNELS)
     parser.add_argument("--scan-mask", type=int, choices=MASKS)
     parser.add_argument("--dwell-ms", type=int)
@@ -45,10 +48,11 @@ def main(argv=None):
         parser.error("--dwell-ms must be 1..1000")
 
     if args.extcap_interfaces:
-        print("extcap {version=1.0}{display=PlutoSDR BLE Sniffer}")
+        print("extcap {version=1.0}{display=PlutoSDR BLE Sniffer}{control=1}")
         print(f"interface {{value={INTERFACE}}}{{display=PlutoSDR BLE Sniffer}}")
         if scan_available():
             print(f"interface {{value={AUTO}}}{{display=PlutoSDR BLE Auto Scan}}")
+        advertise_controls()
     elif not args.extcap_interface:
         parser.error("missing --extcap-interface")
     elif args.extcap_dlts:
@@ -69,10 +73,13 @@ def main(argv=None):
         else:
             source = pluto_records(None, args.channel or 37)
         try:
-            with PcapWriter(args.fifo, fifo=True) as writer, source as stream:
+            with (PcapWriter(args.fifo, fifo=True) as writer,
+                  toolbar(args.extcap_control_in, args.extcap_control_out) as device_filter,
+                  source as stream):
                 records = binary_records(stream, None, True)
                 capture(records, writer, live=True, quiet=True, binary=not auto,
-                        stats={ch: Stats(expected=None) for ch in CHANNELS})
+                        stats={ch: Stats(expected=None) for ch in CHANNELS},
+                        device_filter=device_filter)
         except (BrokenPipeError, KeyboardInterrupt):
             return 0
         except (OSError, RuntimeError, ImportError, ValueError) as exc:

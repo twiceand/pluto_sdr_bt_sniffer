@@ -79,7 +79,7 @@ def binary_records(source, start_ns, live):
         yield record, (origin_ns or 0) + record.ticks * TICK_NS, error
 
 
-def capture(records, writer, *, live, quiet, stats, binary):
+def capture(records, writer, *, live, quiet, stats, binary, device_filter=None):
     pending = []
     unknown = 0
 
@@ -99,6 +99,8 @@ def capture(records, writer, *, live, quiet, stats, binary):
             unknown += 1
             continue
         if not stats[record.channel].accept(record, error, binary):
+            continue
+        if device_filter is not None and not device_filter(record):
             continue
         if live:
             emit(record, stamp)
