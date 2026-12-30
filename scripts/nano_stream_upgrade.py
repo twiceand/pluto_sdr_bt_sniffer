@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Upgrade the idle, bounded scan module in RAM. Never reconfigure PL."""
+"""Upgrade the idle scan module in RAM. Never reconfigure PL."""
 import argparse
 
 from serial.tools.list_ports import comports
@@ -17,9 +17,12 @@ def bind(board, path):
     refresh_iiod(board)
 
 
-def upgrade(board, info, driver, previous):
+def upgrade(board, info, driver):
     board.check_image()
     require(board.run(f"cat {MANAGER}/state") == "operating", "PL not running")
+    variant = board.run(f"if test -f {DEV}/iio:device*/scan_stream; then echo stream-v1; else echo bounded; fi")
+    require(variant in ("stream-v1", "bounded"), "unknown module")
+    previous = read_meta(OUT / f"driver-{variant}/verified.json")
     require(info["ram_sha256"] == previous["ram_sha256"], "different PL; use normal RAM loading")
     old_hash = previous["module_sha256"]
     old = f"/tmp/ble-{old_hash[:12]}-ble_adv_rx.ko"
@@ -28,19 +31,19 @@ def upgrade(board, info, driver, previous):
         require(board.run(f"sha256sum {path}").split()[0] == digest, f"Unverified RAM file: {path}")
     new = board.upload(driver, "ble_adv_rx.ko")
     board.run(f"test -L {DEV}/driver && test -f {DEV}/iio:device*/scan_test && "
-              f"test ! -f {DEV}/iio:device*/scan_stream && "
+              f"test ! -f {DEV}/iio:device*/scan_stream_v2 && "
               f'test "$(cat {DEV}/iio:device*/buffer/enable)" = 0 && '
               'test "$(cat /sys/module/ble_adv_rx/refcnt)" = 0')
     # The normal (non-forced) unload must also refuse an in-use module.
     board.run("rmmod ble_adv_rx && test ! -d /sys/module/ble_adv_rx")
     try:
         bind(board, new)
-        board.run(f"test -f {DEV}/iio:device*/scan_stream")
+        board.run(f"test -f {DEV}/iio:device*/scan_stream_v2")
     except Exception:
         if board.run("test -d /sys/module/ble_adv_rx && echo yes || echo no") == "yes":
             board.run("rmmod ble_adv_rx")
         bind(board, old)
-        print("Restored bounded scan module.")
+        print("Restored previous scan module.")
         raise
     print("SCAN_STREAM_READY: IIO driver updated in RAM; FPGA unchanged.")
 
@@ -54,8 +57,7 @@ if __name__ == "__main__":
     check.OUT = OUT
     check.DRIVER = OUT / "driver"
     info, _, driver = check.verify(scan=True)
-    require(info == read_meta(OUT / "verified.json") and b"scan_stream\0" in driver,
+    require(info == read_meta(OUT / "verified.json") and b"scan_stream_v2\0" in driver,
             "Verify the continuous scan module first")
-    previous = read_meta(OUT / "driver-bounded/verified.json")
     with Console(args.port or ports[0]) as board:
-        upgrade(board, info, driver, previous)
+        upgrade(board, info, driver)

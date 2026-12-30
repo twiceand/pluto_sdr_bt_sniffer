@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: Apache-2.0
-from contextlib import contextmanager
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import patch
@@ -43,7 +42,7 @@ class AutoScanTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "continuous"), arm_scan(None, NS(attrs={}), ScanPlan()):
             self.fail()
 
-    def test_failed_buffer_disarms_before_lo_restore(self):
+    def test_failed_buffer_disarms_without_host_lo_writes(self):
         events = []
 
         class Ctl:
@@ -55,14 +54,21 @@ class AutoScanTests(unittest.TestCase):
             def value(self, v):
                 events.append(v)
 
-        @contextmanager
-        def prime(*args):
-            try:
-                yield 123, 456
-            finally:
-                events.append("restore")
+        class Phy:
+            def find_channel(self, name, output):
+                assert (name, output) == ("altvoltage1", True)
+                return NS(attrs={"powerdown": NS(value="1")})
 
-        with patch("host.fastlock.primed_profiles", prime):
-            with self.assertRaises(OSError), arm_scan(None, NS(attrs={"scan_stream": Ctl()}), ScanPlan(6, 25)):
-                raise OSError("failed to open")
-        self.assertEqual(events, ["6 25 123 456", "0", "restore"])
+            def reg_read(self, address):
+                assert address == 0x25a
+                return 0
+
+        with self.assertRaises(OSError), arm_scan(Phy(), NS(attrs={"scan_stream_v2": Ctl()}), ScanPlan(6, 25)):
+            raise OSError("failed to open")
+        self.assertEqual(events, ["6 25", "0"])
+
+    def test_only_board_managed_streaming_is_advertised(self):
+        for attr, expected in (("scan_test", False), ("scan_stream", False), ("scan_stream_v2", True)):
+            ctx = NS(find_device=lambda name: NS(attrs={attr: None}))
+            with patch("host.pluto.iio_context", return_value=(None, ctx)):
+                self.assertEqual(scan_available(), expected)

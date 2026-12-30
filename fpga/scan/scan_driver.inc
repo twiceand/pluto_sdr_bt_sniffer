@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-/* RX-only acceptance run. Hold SPI0 from the final PS ID/profile check
+/* RX-only bounded or streaming run. Hold SPI0 from the final PS ID/profile check
  * through the last physical CS release. No userspace SPI writes per hop. */
 #include <linux/completion.h>
 
@@ -75,6 +75,7 @@ static int stream_slots(struct iio_dev *indio)
 {
     struct ble_rx *rx = iio_priv(indio);
     unsigned long next = jiffies + BLE_HEARTBEAT;
+    unsigned long last_read = jiffies;
     unsigned long idle = next;
     u8 beat[BTLE_SLOT_WORDS * 4] = {};
 
@@ -86,8 +87,16 @@ static int stream_slots(struct iio_dev *indio)
     rx->live.result = 0;
     complete(&rx->live.started);
     while (!kthread_should_stop()) {
+        u32 before = READ_ONCE(rx->host_drops);
         int n = ble_drain(indio);
 
+        /* Do not keep hopping for the full USB timeout after an abrupt
+         * client exit. A stalled FIFO is an error, not silent packet loss. */
+        if (n > 0 && READ_ONCE(rx->host_drops) - before < n)
+            last_read = jiffies;
+        if (READ_ONCE(rx->host_drops) != before &&
+            time_after(jiffies, last_read + msecs_to_jiffies(100)))
+            return -ENOBUFS;
         if (n < 0 || (readl(rx->regs + SC_CTL) & SC_ERROR))
             return -EIO;
         if (time_after_eq(jiffies, next)) {
@@ -271,12 +280,13 @@ static ssize_t scan_test_store(struct device *dev, struct device_attribute *attr
 }
 static DEVICE_ATTR_RW(scan_test);
 
+/* RADIO_SESSION */
 static int scan_worker(void *arg)
 {
     struct iio_dev *indio = arg;
     struct ble_rx *rx = iio_priv(indio);
     struct scan_stream *live = &rx->live;
-    int ret = scan_locked(rx, indio, live->original, live->programmed, live->trim);
+    int ret = radio_run(indio);
 
     if (ret) {
         WRITE_ONCE(rx->io_errors, rx->io_errors + 1);
@@ -332,37 +342,34 @@ static int scan_stream_enable(struct iio_dev *indio)
 
 /* One-shot setup for the next buffer. Writing a fixed channel cancels
  * stale configuration if the previous client died before opening it. */
-static ssize_t scan_stream_store(struct device *dev, struct device_attribute *attr,
+static ssize_t scan_stream_v2_store(struct device *dev, struct device_attribute *attr,
                                  const char *buf, size_t len)
 {
     struct iio_dev *indio = dev_to_iio_dev(dev);
     struct ble_rx *rx = iio_priv(indio);
-    u32 orig, written, mask, ms;
+    u32 mask, ms;
     int ret;
 
     if (sysfs_streq(buf, "0")) {
-        mask = ms = orig = written = 0;
-    } else if (sscanf(buf, "%u %u %u %u", &mask, &ms, &orig, &written) != 4 ||
-               !mask || mask > 7 || !ms || ms > 1000 ||
-               orig > 0xffffff || written > 0xffffff) {
+        mask = ms = 0;
+    } else if (sscanf(buf, "%u %u", &mask, &ms) != 2 ||
+               !mask || mask > 7 || !ms || ms > 1000) {
         return -EINVAL;
     }
     ret = iio_device_claim_direct_mode(indio);
     if (ret)
         return ret;
-    rx->live.original = orig;
-    rx->live.programmed = written;
     rx->live.cycles = ms * 100000;
     WRITE_ONCE(rx->live.mask, mask);
     iio_device_release_direct_mode(indio);
     return len;
 }
 
-static ssize_t scan_stream_show(struct device *dev, struct device_attribute *attr,
+static ssize_t scan_stream_v2_show(struct device *dev, struct device_attribute *attr,
                                 char *buf)
 {
     struct ble_rx *rx = iio_priv(dev_to_iio_dev(dev));
 
     return sysfs_emit(buf, "%u\n", READ_ONCE(rx->live.mask));
 }
-static DEVICE_ATTR_RW(scan_stream);
+static DEVICE_ATTR_RW(scan_stream_v2);

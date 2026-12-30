@@ -170,27 +170,29 @@ def scan_available():
     try:
         _, ctx = iio_context()
         rx = ctx.find_device("ble-adv-rx")
-        return bool(rx and "scan_stream" in rx.attrs and ctx.find_device("ad9361-phy"))
+        return bool(rx and "scan_stream_v2" in rx.attrs and ctx.find_device("ad9361-phy"))
     except (RuntimeError, ValueError, ImportError, OSError):
         return False
 
 
 @contextmanager
 def arm_scan(phy, rx, plan):
-    from .fastlock import primed_profiles
-    if "scan_stream" not in rx.attrs:
-        raise RuntimeError("Auto Scan requires the continuous scan driver, not scan_test")
-    ctl = rx.attrs["scan_stream"]
-    with primed_profiles(phy, rx) as (original, programmed):
-        try:
-            ctl.value = f"{plan.mask} {plan.dwell_ms} {original} {programmed}"
-            if int(ctl.value) != plan.mask:
-                raise RuntimeError("driver did not arm the requested scan mask")
-            yield
-        finally:
-            # Disarm a failed open too. On success the kernel already dropped
-            # ownership in predisable, before the PS restores its LO profiles.
-            ctl.value = "0"
+    if "scan_stream_v2" not in rx.attrs:
+        raise RuntimeError("Auto Scan requires the continuous scan driver with board-side recovery")
+    if _attr(phy, "altvoltage1", "powerdown", True).value.strip() != "1":
+        raise RuntimeError("Auto Scan requires TX LO powered down")
+    ctl = rx.attrs["scan_stream_v2"]
+    # The board snapshots the original LO and profiles, prepares slot 2,
+    # and restores them when the IIO buffer closes, even on extcap termination.
+    if phy.reg_read(0x25a) != 0:
+        raise RuntimeError("RX Fast Lock already active; stop other RX clients first")
+    try:
+        ctl.value = f"{plan.mask} {plan.dwell_ms}"
+        if int(ctl.value) != plan.mask:
+            raise RuntimeError("driver did not arm the requested scan mask")
+        yield
+    finally:
+        ctl.value = "0"
 
 
 @contextmanager
