@@ -30,15 +30,19 @@
 - Gap 是上一个已输出包结束至本包开始的估算时间（µs），不是相邻包起点之差。例如 LE 1M、17 字节广播载荷占空 216 µs，若起点相差 365.625 µs，则 Gap 为 149.625 µs。
 - 未提供逐包天线功率，不把 dBFS 标为 dBm。旧数据没有的 FPGA 字段保持空白。
 
+## 连接跟踪版：PlutoSDR BLE HR Follow
+
+[独立连接版工程与验收](fpga/link/README.md)为自有 Zephyr 心率板增加未加密的单连接跟踪。只有配套镜像和驱动提供 hr_follow 时此接口才出现，不会把旧 Auto Scan 冒充连接模式。先启动 HR Follow，再从手机发起连接。可过滤 `btle.control_opcode`、`btl2cap`、`btatt`、`pluto_ble.event == 0`。收到加密启动、连接终止或超时会回到广播；不支持中途接入已建链的会话。
+
 ## CONNECT_IND 与连接后协议
 
 固定信道、自动扫描和记录回放共用 [capture.py](host/capture.py)。主广播信道上的 CONNECT_IND（PDU 类型 5，载荷 34 字节）通过长度和 CRC 检查后原样写入 PCAP。请求本身仍使用广播 AA 0x8E89BED6，LLData 中的 AA 和 CRCInit 属于后续连接。看到请求不代表连接已建立。升级主机脚本后重新开始捕获即可，无需重刷板卡；旧文件中已过滤的帧无法恢复。
 
 | 位置 | 负责内容 | 当前边界 |
 |---|---|---|
-| FPGA 接收核 | 同步、去白化、CRC、时间戳、接收完整 LL PDU | 已接收 CONNECT_IND。现有扫描顶层固定广播 AA/CRCInit，只在 CH37–39 扫描 |
-| 后续板端连接跟踪 | 在有效请求后锁存 AA、CRCInit、窗口、间隔、信道图、Hop 和 ChSel；按连接事件定时切频，跟进 LL 更新的生效时刻 | 待实现。实时调度放 PL，ARM 管理连接状态及策略；不能等 USB 往返后再追首个事件 |
-| ARM / IIO 与 PC 封装 | 上传原始 PDU、逻辑信道、AA、PHY、方向（可确定时）、事件号和时间戳 | 当前 64 字节槽仅有 42 字节 PDU 空间；完整数据 PDU 需要新版本记录或分片，PCAP 不能再写死广播 AA |
+| FPGA 接收核 | 同步、去白化、CRC、时间戳、接收完整 LL PDU | 已接收 CONNECT_IND。普通扫描固定广播 AA/CRCInit；HR Follow 在接管后切换至连接 AA/CRCInit |
+| 板端连接跟踪 | 在有效请求后锁存 AA、CRCInit、窗口、间隔、信道图、Hop 和 ChSel；按连接事件定时切频，跟进 LL 更新的生效时刻 | 独立连接版由 PL 调度，ARM 预校准并交接。首个事件不等 USB 往返 |
+| ARM / IIO 与 PC 封装 | 上传原始 PDU、逻辑信道、AA、PHY、方向（可确定时）、事件号和时间戳 | HR Follow 用 1–7 个 64 字节槽传递完整 PDU，按会话复核 CRC 和恢复 AA；方向为推断 |
 | Wireshark / TShark | LL 控制解码、L2CAP 分片重组、ATT 和 SMP 解析；根据服务发现信息解释 GATT | 只解析实际捕获且可解码的帧，不从建连请求推造连接数据 |
 
 Wireshark 显示过滤器：`btle.advertising_header.pdu_type == 5`（请求）、`btle.data_header.llid`（数据物理信道）、`btle.control_opcode`（LL 控制）、`btl2cap`、`btatt`、`btatt.opcode == 0x1b`（通知）、`btsmp`。ATT 是 L2CAP 上的协议，不是 LL 控制包；GATT 是基于 ATT 的服务模型。

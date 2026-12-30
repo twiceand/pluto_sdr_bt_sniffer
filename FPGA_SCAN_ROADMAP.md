@@ -39,4 +39,4 @@
 
 - PL：[接收顶层](BTLE/verilog/pluto/btle_rx_pluto_top.v)、[帧握手](BTLE/verilog/pluto/btle_rx_capture.v)、[AXI 寄存器](BTLE/verilog/pluto/btle_rx_axi.v)、[板级构建](BTLE/fpga/pluto/nano/README.md)。
 - PS 与主机：[IIO 驱动](BTLE/firmware/pluto/iio/ble_adv_rx.c)、[原生记录转换](host/pluto.py)、[序号统计](host/capture.py)、[Wireshark 接口](host/extcap.py)。
-- 后续独立评估：连接跟踪、宽带多信道并行。两者均不作为本次扫描 MVP 的前置条件。
+- 后续独立支线：[HR Follow 单连接跟踪](fpga/link/README.md)已通过 RTL 到 Wireshark 的联合仿真；宽带多信道并行另行评估。
