@@ -4,6 +4,23 @@
 
 本项目当前连接的是 [PlutoSDR NANO](https://hamparts.shop/plutosdr-nano.html)，采用 XC7Z010-CLG400 和 AD9363。标准 ADALM-PLUTO 的 CLG225 固件与这块板引脚不同。操作范围限定为临时加载 PL 和接收测试，保留设备的 Flash、U-Boot 和启动环境。不要向 Pluto 的 USB 存储盘复制镜像。
 
+## 2026-12-30 20:05 · S5 Wireshark 三信道实时包流
+
+FPGA 保持 b916533c…，RAM 模块 78ab5a8a…；不改 Flash。使用已安装的 Extcap 和 [TShark 验收程序](scripts/check_scan_stream.py)，两轮均按默认自动扫描（10 ms）→ 掩码 5（20 ms）→ 固定 CH37 顺序进行。下表为文件中的有效帧，链接仅在本机可用。Wireshark RF 频率索引 0/12/39 对应 BLE 逻辑信道 37/38/39。
+
+| 轮次 | 接口配置 | CH37 | CH38 | CH39 | 合计 |
+|---|---|---:|---:|---:|---:|
+| [200430](build/s5-20261230-200430/results.json) | [auto](build/s5-20261230-200430/auto.pcapng) | 50 | 95 | 103 | 248 |
+| [200430](build/s5-20261230-200430/results.json) | [mask5](build/s5-20261230-200430/mask5.pcapng) | 97 | 0 | 134 | 231 |
+| [200430](build/s5-20261230-200430/results.json) | [fixed](build/s5-20261230-200430/fixed.pcapng) | 213 | 0 | 0 | 213 |
+| [200548](build/s5-20261230-200548/results.json) | [auto](build/s5-20261230-200548/auto.pcapng) | 53 | 100 | 95 | 248 |
+| [200548](build/s5-20261230-200548/results.json) | [mask5](build/s5-20261230-200548/mask5.pcapng) | 96 | 0 | 142 | 238 |
+| [200548](build/s5-20261230-200548/results.json) | [fixed](build/s5-20261230-200548/fixed.pcapng) | 185 | 0 | 0 | 185 |
+
+每次停止后，扫描掩码和 Fast Lock 清零、RX LO 恢复 2400 MHz、TX LO 仍关闭；IQ 溢出、队列丢弃、主机丢弃、I/O 错误、故障计数均为零。文件时间戳不倒退、帧有 CRC 字段且未标为畸形。验证的是在线解码与模式交接，不是空口零丢包：主机过滤请求帧，Windows 停止接收与板端关闭缓冲之间仍有在途数据，不能以文件帧数对齐最终 FPGA 好帧数。
+
+第一版 Windows 强制停止时不能依靠 Python 清理，现由板端 IIO 线程准备并恢复射频档。修复 ARM 错误码符号判断和固定接收启动期的 IQ 门控后，增加会话起始标记以隔离旧 USB 数据；匹配标记后仍严格检查信道、epoch 和全局序号。无需手动切换频率。见[操作说明](README.md)。
+
 ## 2026-12-30 08:48 · 修订驱动启停复测通过
 
 同一 FPGA 镜像 b916533c…，驱动 6422516e…，通过 RAM 加载。串口 COM9。[IQ 回归](build/iq-20261230-084809-542650/results.json)通过，内部测试音 +250 kHz，关断注入后 ADC RMS 6.474 码值。[首轮](build/pl-scan-1798591694949808900.json) 90 个窗口，三信道好帧 19/35/29，共 83 个，记录 92 条，IQ 溢出为 0。
