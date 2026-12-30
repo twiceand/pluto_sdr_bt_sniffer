@@ -16,7 +16,7 @@
 </defs></svg>
 <header id="top"><nav class="wrap">
 <a class="brand" href="#top"><svg aria-hidden="true"><use href="#mark"/></svg>BT Sniffer</a>
-<a href="#trace">实测回放</a><a href="#modes">抓包模式</a><a href="#start">快速开始</a>
+<a href="#specs">性能参数</a><a href="#trace">实测回放</a><a href="#modes">抓包模式</a><a href="#start">快速开始</a>
 <a class="repo" href="https://github.com/twiceand/pluto_sdr_bt_sniffer"><svg aria-hidden="true"><use href="#git"/></svg>GitHub ↗</a>
 </nav></header>
 <main class="wrap">
@@ -27,7 +27,20 @@
 <p>看见一次 BLE 连接如何跳频。BT Sniffer 用 Zynq FPGA 接收蓝牙低功耗数据包，通过 USB 送进 Wireshark，从广播、建连一路看到 ATT 通知。</p>
 <div class="actions"><a class="btn primary" href="#start">快速开始 <b>→</b></a><a class="btn" href="#trace"><i></i>回放实测数据</a></div>
 </div>
-<img src="assets/nano.svg" width="640" height="460" alt="接收链示意图：AD9363 射频输入、Zynq FPGA 处理、USB 输出">
+<figure>
+<img src="assets/nanosdr.png" width="768" height="768" alt="NanoSDR 软件无线电开发板实物，搭载 Zynq 7010 和 AD9363，配有 TX、RX 天线接口和双 Type-C 接口">
+<figcaption>图示为板卡规格，抓包仅接收 2.4 GHz BLE 信号。</figcaption>
+</figure>
+</section>
+<section id="specs" aria-labelledby="spec-title">
+<h2 id="spec-title">性能参数</h2>
+<dl class="specs">
+<div><dt>连接跟踪 PHY</dt><dd>LE 1M / 2M</dd></div>
+<div><dt>IQ 采样率</dt><dd>8 MSPS</dd></div>
+<div><dt>接收带宽</dt><dd>2 MHz</dd></div>
+<div><dt>广播扫描驻留时间</dt><dd>1–1000 ms</dd></div>
+</dl>
+<p>单射频分时扫描 CH37、38、39，默认每信道停留 10 ms。HR Follow 一次跟踪一条指定心率板的未加密连接。</p>
 </section>
 <section id="trace" class="scope">
 <div class="head"><div><div class="tag">AIR TRACE &nbsp; / &nbsp; 01</div>
@@ -40,7 +53,18 @@
 <div id="detail" aria-live="polite"></div>
 </div>
 <noscript>第 180 帧 CH38 建连 → 第 181 帧 CH19 → 第 189 帧 CH27 → 第 191 帧 CH7 → … → 第 213 帧 CH6 收到 LE 2M 的 ATT 通知。</noscript>
-<small>每个连接事件选取一帧，横向按事件顺序等距排列。此次 62 秒测试中，手机成功重连 7 次，单射频分时扫描捕获 3 次建连请求，3 次都跟到了 ATT。</small>
+<small>每个连接事件选取一帧，横向按事件顺序等距排列。</small>
+<div class="results">
+<h3>62 秒空口实测</h3>
+<p>手机成功重连 7 次，NANO 捕获到其中 3 次建连请求。三次都跟到了 ATT，每次都覆盖 37 个数据信道，并观察到 LE 1M 和 LE 2M。</p>
+<dl class="specs">
+<div><dt>捕获总帧数</dt><dd>3,470</dd></div>
+<div><dt>数据信道 LL 帧</dt><dd>749</dd></div>
+<div><dt>ATT 帧</dt><dd>34</dd></div>
+<div><dt>其中 ATT 通知</dt><dd>16</dd></div>
+</dl>
+<small>各层帧数有包含关系，不相加。另有 801 帧未通过 CRC 校验，未写入抓包文件。以上为单次测试结果，不代表峰值吞吐量或丢包率。</small>
+</div>
 </section>
 <section id="modes" class="block">
 <div class="tag">CAPTURE MODES &nbsp; / &nbsp; 02</div><h2>从一条广播开始</h2>
