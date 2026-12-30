@@ -74,6 +74,22 @@ def profiles(phy, rx):
             raise RuntimeError("RX LO / Fast Lock / TX state not restored")
 
 
+def pack(words):
+    return int.from_bytes(bytes(p[15] for p in words), "little")
+
+
+@contextmanager
+def primed_profiles(phy, rx):
+    """Handoff slot 2 and both ALC snapshots. Reclaim only after buffer close."""
+    with profiles(phy, rx) as original:
+        recall(phy, 2)
+        lo = phy.find_channel("altvoltage0", True)
+        actual = [save(lo.attrs, k) for k in range(3)]
+        if any(a[:15] != b[:15] for a, b in zip(original, actual)):
+            raise RuntimeError("calibration changed while preparing the scan")
+        yield pack(original), pack(actual)
+
+
 def count_frames(api, rx, channel):
     _write(rx.attrs["channel"], channel)
     buf = api.Buffer(rx, 4, False)

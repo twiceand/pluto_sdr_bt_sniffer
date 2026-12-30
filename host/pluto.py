@@ -2,6 +2,7 @@
 """Receive the Pluto 8 MSPS FPGA's little-endian slots over USB IIO."""
 
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 import os
 from struct import Struct
@@ -17,13 +18,46 @@ LO = {37: 2_402_000_000, 38: 2_426_000_000, 39: 2_480_000_000}
 SLOT = Struct("<IBBBBQI42s2x")
 
 
+@dataclass
+class ScanPlan:
+    """A single global hardware sequence, including bad CRCs and filtered PDUs."""
+    mask: int = 7
+    dwell_ms: int = 10
+    previous: tuple | None = None
+
+    def __post_init__(self):
+        if not 1 <= self.mask <= 7 or not 1 <= self.dwell_ms <= 1000:
+            raise ValueError("scan mask must be 1..7 and dwell 1..1000 ms")
+        self.channels = tuple(c for c in LO if self.mask & (1 << (c - 37)))
+
+    def observe(self, channel, size, seq, ticks, epoch):
+        if channel not in self.channels:
+            raise ValueError(f"unexpected CH{channel} for mask {self.mask}")
+        if not size:  # IIO heartbeat has no sequence or timestamp.
+            return
+        if self.previous is not None:
+            old_ch, old_seq, old_ticks, old_epoch = self.previous
+            delta = (epoch - old_epoch) & 0xffffffff
+            distance = (seq - old_seq) & 0xffffffff
+            if distance != 1:
+                raise RuntimeError(f"global slot sequence discontinuity: {old_seq} -> {seq}")
+            if ticks < old_ticks or delta >= 0x80000000:
+                raise RuntimeError("scan timestamp or epoch moved backwards")
+            expected = (self.channels.index(old_ch) + delta) % len(self.channels)
+            if self.channels[expected] != channel:
+                raise RuntimeError(f"epoch {epoch} does not match CH{channel}")
+        self.previous = channel, seq, ticks, epoch
+
+
 def normalize(raw, channel, drops=0):
     """Bridge native 16 MHz slots to our file/host format with 10 ns ticks."""
     if len(raw) != SLOT.size:
         raise ValueError("truncated ble-adv-rx slot")
     seq, ch, flags, size, phase, ticks, epoch, data = SLOT.unpack(raw)
-    if ch != channel or size > 42 or phase > 7:
+    if size > 42 or phase > 7 or (not isinstance(channel, ScanPlan) and ch != channel):
         raise ValueError(f"unexpected slot header: ch={ch} size={size} phase={phase}")
+    if isinstance(channel, ScanPlan):
+        channel.observe(ch, size, seq, ticks, epoch)
     kind = STATUS if size == 0 else DATA if flags == 3 else RX_BAD_CRC
     return RECORD.pack(1, kind, ch, size, seq, (ticks * 25 + 2) // 4,
                        drops, data, b"\0\0")
@@ -119,10 +153,7 @@ def _read_slots(buf, rx, channel, duration_s):
             return
 
 
-@contextmanager
-def pluto_records(uri, channel, *, duration_s=None):
-    if channel not in LO:
-        raise ValueError("expected CH37, CH38 or CH39")
+def iio_context(uri=None):
     native = Path(sys.prefix) / "iio" / "Windows-VS-2019-x64"
     if sys.platform == "win32" and native.is_dir():
         os.environ["PATH"] = str(native) + os.pathsep + os.environ["PATH"]
@@ -131,6 +162,44 @@ def pluto_records(uri, channel, *, duration_s=None):
     uri = uri or choose_usb(iio.scan_contexts())
     ctx = iio.Context(uri)
     ctx.set_timeout(4000)
+    return iio, ctx
+
+
+def scan_available():
+    """Extcap discovery must never tune, claim SPI or open a buffer."""
+    try:
+        _, ctx = iio_context()
+        rx = ctx.find_device("ble-adv-rx")
+        return bool(rx and "scan_stream" in rx.attrs and ctx.find_device("ad9361-phy"))
+    except (RuntimeError, ValueError, ImportError, OSError):
+        return False
+
+
+@contextmanager
+def arm_scan(phy, rx, plan):
+    from .fastlock import primed_profiles
+    if "scan_stream" not in rx.attrs:
+        raise RuntimeError("Auto Scan requires the continuous scan driver, not scan_test")
+    ctl = rx.attrs["scan_stream"]
+    with primed_profiles(phy, rx) as (original, programmed):
+        try:
+            ctl.value = f"{plan.mask} {plan.dwell_ms} {original} {programmed}"
+            if int(ctl.value) != plan.mask:
+                raise RuntimeError("driver did not arm the requested scan mask")
+            yield
+        finally:
+            # Disarm a failed open too. On success the kernel already dropped
+            # ownership in predisable, before the PS restores its LO profiles.
+            ctl.value = "0"
+
+
+@contextmanager
+def pluto_records(uri, channel, *, duration_s=None, scan_mask=7, dwell_ms=10):
+    if channel == "auto":
+        channel = ScanPlan(scan_mask, dwell_ms)
+    elif channel not in LO:
+        raise ValueError("expected CH37, CH38, CH39 or auto")
+    iio, ctx = iio_context(uri)
     rx = ctx.find_device("ble-adv-rx")
     phy = ctx.find_device("ad9361-phy")
     if phy is None or rx is None:
@@ -147,7 +216,8 @@ def pluto_records(uri, channel, *, duration_s=None):
     try:
         if rx.sample_size != SLOT.size:
             raise RuntimeError(f"expected one 64-byte slot, got {rx.sample_size} bytes")
-        with tune(phy, rx, channel):
+        config = arm_scan if isinstance(channel, ScanPlan) else tune
+        with config(phy, rx, channel):
             # Idle heartbeat every 100 ms bounds wait for a block. No raw IQ transfer.
             buf = iio.Buffer(rx, 4, False)
             stream = _stream(buf, rx, channel, duration_s)

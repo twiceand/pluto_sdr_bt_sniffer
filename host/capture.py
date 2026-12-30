@@ -115,7 +115,9 @@ def main(argv=None):
     select.add_argument("--ndjson", metavar="FILE", help="Pluto v1 NDJSON session, '-' for stdin")
     select.add_argument("--live", action="store_true", help="read the Pluto receiver")
     parser.add_argument("--duration-s", type=float, help="stop live RX after this many seconds (at block end)")
-    parser.add_argument("--channel", type=int, choices=CHANNELS, help="live channel (default 37)")
+    parser.add_argument("--channel", choices=["37", "38", "39", "auto"], help="live channel (default 37)")
+    parser.add_argument("--scan-mask", type=int, choices=range(1, 8), help="auto: bits 0..2 = CH37..39")
+    parser.add_argument("--dwell-ms", type=int, help="auto: 1..1000 ms per channel, default 10")
     parser.add_argument("--uri", help="live IIO device URI")
     parser.add_argument("-o", "--output", type=Path, required=True, help="new PCAP file")
     parser.add_argument("--start-ns", type=int, help="Unix ns at binary tick 0 or NDJSON start"
@@ -124,6 +126,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not args.live and (args.uri is not None or args.channel is not None):
         parser.error("--uri and --channel require --live")
+    auto = args.channel == "auto"
+    if (args.scan_mask is not None or args.dwell_ms is not None) and not auto:
+        parser.error("--scan-mask and --dwell-ms require --live --channel auto")
+    if args.dwell_ms is not None and not 1 <= args.dwell_ms <= 1000:
+        parser.error("--dwell-ms must be in 1..1000")
     if args.duration_s is not None and (not args.live or not 0 < args.duration_s <= 3600):
         parser.error("--duration-s requires --live and a positive value up to 3600")
     if args.start_ns is not None and not 0 <= args.start_ns < (1 << 32) * 1_000_000_000:
@@ -140,7 +147,11 @@ def main(argv=None):
         if args.live:
             # Replaying records needs only the Python standard library.
             from .pluto import pluto_records
-            source = pluto_records(args.uri, args.channel or 37, duration_s=args.duration_s)
+            if auto:
+                source = pluto_records(args.uri, "auto", duration_s=args.duration_s,
+                                       scan_mask=args.scan_mask or 7, dwell_ms=args.dwell_ms or 10)
+            else:
+                source = pluto_records(args.uri, int(args.channel or 37), duration_s=args.duration_s)
         elif args.ndjson is not None:
             source = (nullcontext(sys.stdin) if streaming
                       else open(args.ndjson, encoding="utf-8-sig"))
@@ -150,7 +161,7 @@ def main(argv=None):
             decoder = binary_records if binary else ndjson_records
             records = decoder(stream, args.start_ns, streaming)
             unknown = capture(records, writer, live=streaming, quiet=args.quiet,
-                              stats=stats, binary=binary)
+                              stats=stats, binary=binary and not auto)
     except KeyboardInterrupt:
         print("Capture stopped.", file=sys.stderr)
     except (OSError, RuntimeError, ImportError, ValueError) as exc:
@@ -158,7 +169,7 @@ def main(argv=None):
         return 1
 
     for channel, s in stats.items():
-        details = f" drops={s.drops} gaps={s.gaps} reordered={s.reordered}" if binary else ""
+        details = f" drops={s.drops} gaps={s.gaps} reordered={s.reordered}" if binary and not auto else ""
         print(f"CH{channel} packets={s.packets} status={s.status} bad_crc={s.bad_crc}"
               f" invalid={s.invalid}{details} filtered_requests={s.filtered_requests}")
     if unknown:

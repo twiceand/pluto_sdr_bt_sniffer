@@ -5,11 +5,7 @@ import json
 from pathlib import Path
 import time
 from doctor import host, choose_usb
-from .fastlock import profiles, recall, save
-
-
-def pack(words):
-    return int.from_bytes(bytes(p[15] for p in words), "little")
+from .fastlock import pack, primed_profiles
 
 
 def parse(text):
@@ -33,14 +29,9 @@ def scan(api, ctx, trim_hz):
         raise ValueError("specify three signed corrections within +/-250 kHz")
     steps = [round(f * (1 << 24) / 8000000) for f in trim_hz]
     attr = rx.attrs["scan_test"]
-    with profiles(phy, rx) as original:
-        recall(phy, 2)
-        lo = phy.find_channel("altvoltage0", True)
-        actual = [save(lo.attrs, k) for k in range(3)]
-        if any(a[:15] != b[:15] for a, b in zip(original, actual)):
-            raise RuntimeError("calibration changed while preparing the scan")
+    with primed_profiles(phy, rx) as (original, actual):
         try:
-            attr.value = " ".join(map(str, [pack(original), pack(actual), *steps]))
+            attr.value = " ".join(map(str, [original, actual, *steps]))
         except OSError:
             print("Scan failure counters:", attr.value)
             raise
