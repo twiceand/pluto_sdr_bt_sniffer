@@ -1,8 +1,24 @@
 # PlutoSDR · BTLE 广播接收移植
 
-[NANO SPI 与 ADC IQ 联调](fpga/spi_iq/README.md) · [FPGA 跳频 Roadmap](FPGA_SCAN_ROADMAP.md) · [FPGA 自主跳频扫描 CH37/38/39](FPGA_SCAN.md) · [扫描版 RTL、寄存器与测试](fpga/scan/README.md)（独立构建，Wireshark 仍为固定单信道）。
+[NANO SPI 与 ADC IQ 联调](fpga/spi_iq/README.md) · [FPGA 跳频 Roadmap](FPGA_SCAN_ROADMAP.md) · [FPGA 自主跳频扫描 CH37/38/39](FPGA_SCAN.md) · [扫描版 RTL、寄存器与测试](fpga/scan/README.md)（独立构建）。
 
 > **PlutoSDR NANO 用户请先看 [NANO 实机记录](NANO.md)。** NANO 使用 XC7Z010-CLG400。下方标准 Pluto 方案及 `build/pluto-iio/pluto.frm` 使用 CLG225，引脚分配不同，禁止给 NANO 加载。连接时显示的 Rev.B 来自固件，无法据此选择 FPGA 镜像。
+
+## Wireshark：固定信道与自动扫描
+
+执行一次 `.\install_extcap.ps1` 后刷新 Wireshark 接口列表。已有本工程的启动脚本时不用重新安装。
+
+- **PlutoSDR BLE Sniffer** 保留固定信道，默认 CH37。
+- **PlutoSDR BLE Auto Scan** 仅在本机发现带 `scan_stream_v2` 属性的 NANO 时出现。双击默认按 37 → 38 → 39 分时扫描，每个信道驻留 10 ms。齿轮可选三信道或任意两信道，驻留时间 1–1000 ms。两接口共用射频，不要同时启动。
+
+使用[扫描版构建与加载流程](fpga/scan/README.md)。原始 B3、R3、只带 `scan_test` 的计数驱动和第一版 `scan_stream` 均不会开放自动扫描。不要用 USBPcap 代替此接口。输出包含经主机复核 CRC 的广播和扫描响应，不保存 SCAN_REQ 和 CONNECT_IND。Wireshark 的 btle_rf.channel 0、12、39 分别对应 CH37、38、39。
+
+~~~powershell
+# 三信道限时采集；低三位依次控制 37、38、39，掩码 5 仅启用 37、39。
+.\.venv\Scripts\python.exe -B -m host.capture --live --channel auto --scan-mask 7 --dwell-ms 10 --duration-s 10 --quiet -o "build/scan-$(Get-Date -Format yyyyMMdd-HHmmss).pcap"
+# 在没有其它捕获任务时，用本机 TShark 验证默认扫描、掩码 5 和切回固定信道。
+.\.venv\Scripts\python.exe -B scripts/check_scan_stream.py
+~~~
 
 ## 在这台 NANO 上接收
 

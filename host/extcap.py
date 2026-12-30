@@ -7,28 +7,54 @@ import sys
 from ble_pcap import PcapWriter
 from .capture import Stats, binary_records, capture
 from .records import CHANNELS
+from .pluto import pluto_records, scan_available
 
 INTERFACE = "pluto_ble"
+AUTO = "pluto_ble_scan"
+MASKS = {7: "37 + 38 + 39", 3: "37 + 38", 5: "37 + 39", 6: "38 + 39"}
+
+
+def auto_config():
+    print("arg {number=0}{call=--scan-mask}{display=Advertising channels}{type=selector}")
+    for mask, label in MASKS.items():
+        default = "{default=true}" if mask == 7 else ""
+        print(f"value {{arg=0}}{{value={mask}}}{{display={label}}}{default}")
+    print("arg {number=1}{call=--dwell-ms}{display=Dwell per channel (ms)}"
+          "{type=integer}{range=1,1000}{default=10}")
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--extcap-version", nargs="?")
-    parser.add_argument("--extcap-interface", choices=[INTERFACE])
+    parser.add_argument("--extcap-interface", choices=[INTERFACE, AUTO])
     parser.add_argument("--fifo")
-    parser.add_argument("--channel", type=int, choices=CHANNELS, default=37)
+    parser.add_argument("--channel", type=int, choices=CHANNELS)
+    parser.add_argument("--scan-mask", type=int, choices=MASKS)
+    parser.add_argument("--dwell-ms", type=int)
     mode = parser.add_mutually_exclusive_group(required=True)
     for name in ("extcap-interfaces", "extcap-dlts", "extcap-config", "capture"):
         mode.add_argument("--" + name, action="store_true")
     args = parser.parse_args(argv)
 
+    auto = args.extcap_interface == AUTO
+    if auto and args.channel is not None:
+        parser.error("use --scan-mask on Auto Scan")
+    if not auto and (args.scan_mask is not None or args.dwell_ms is not None):
+        parser.error("scan options require pluto_ble_scan")
+    if args.dwell_ms is not None and not 1 <= args.dwell_ms <= 1000:
+        parser.error("--dwell-ms must be 1..1000")
+
     if args.extcap_interfaces:
         print("extcap {version=1.0}{display=PlutoSDR BLE Sniffer}")
         print(f"interface {{value={INTERFACE}}}{{display=PlutoSDR BLE Sniffer}}")
+        if scan_available():
+            print(f"interface {{value={AUTO}}}{{display=PlutoSDR BLE Auto Scan}}")
     elif not args.extcap_interface:
         parser.error("missing --extcap-interface")
     elif args.extcap_dlts:
         print("dlt {number=256}{name=BLUETOOTH_LE_LL_WITH_PHDR}{display=BLE LL with RF header}")
+    elif args.extcap_config and auto:
+        auto_config()
     elif args.extcap_config:
         print("arg {number=0}{call=--channel}{display=Advertising channel}{type=selector}")
         for ch, mhz in ((37, 2402), (38, 2426), (39, 2480)):
@@ -37,12 +63,16 @@ def main(argv=None):
     else:
         if not args.fifo:
             parser.error("missing --fifo")
-        from .pluto import pluto_records
+        if auto:
+            source = pluto_records(None, "auto", scan_mask=args.scan_mask or 7,
+                                  dwell_ms=args.dwell_ms or 10)
+        else:
+            source = pluto_records(None, args.channel or 37)
         try:
-            with PcapWriter(args.fifo, fifo=True) as writer, pluto_records(None, args.channel) as stream:
+            with PcapWriter(args.fifo, fifo=True) as writer, source as stream:
                 records = binary_records(stream, None, True)
-                capture(records, writer, live=True, quiet=True, binary=True,
-                        stats={args.channel: Stats(expected=None)})
+                capture(records, writer, live=True, quiet=True, binary=not auto,
+                        stats={ch: Stats(expected=None) for ch in CHANNELS})
         except (BrokenPipeError, KeyboardInterrupt):
             return 0
         except (OSError, RuntimeError, ImportError, ValueError) as exc:
