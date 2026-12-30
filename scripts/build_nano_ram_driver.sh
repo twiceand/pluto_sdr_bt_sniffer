@@ -9,6 +9,10 @@ out="$root/build/nano-ram"
 if [[ ${1-} == --spi-iq ]]; then
     src="$root/build/nano-spi-iq-r3/driver"
     out="$src"
+elif [[ ${1-} == --link ]]; then
+    src="$root/build/nano-link-v2/driver"
+    out="$src"
+    python3 "$root/fpga/link/kernel.py"
 elif [[ ${1-} == --scan ]]; then
     src="$root/build/nano-scan/driver"
     out="$src"

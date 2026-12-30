@@ -4,3 +4,4 @@ examples/*.pcap binary
 fpga/spi_iq/*.sh text eol=lf
 fpga/spi_iq/*.inc text eol=lf
 fpga/scan/*.inc text eol=lf
+fpga/link/*.inc text eol=lf
