@@ -1,6 +1,6 @@
 # PlutoSDR NANO Sniffer 与 Bluetooth LE 规范对照
 
-2026-12-31 · 代码基线 `5216654ba33` · Wireshark/TShark 4.2.0 · HR Follow 连接版
+2026-12-31 · 独立仓库基线 `756654dfe20d`（原 Zephyr 提交 `5216654ba33`） · Wireshark/TShark 4.2.0 · HR Follow 连接版
 
 **已验证：** 单射频分时扫描传统广播，收到指定 Zephyr 心率板的有效 CONNECT_IND 后，跟踪一条未加密连接，解析 LE 1M/2M、LL、L2CAP、ATT 和部分 GATT 属性。**未验证：** 完整 Bluetooth 5.4 功能、所有外设或整套 Profile 一致性。被动接收器不是协议端点，本表不是 SIG 认证结论。
 

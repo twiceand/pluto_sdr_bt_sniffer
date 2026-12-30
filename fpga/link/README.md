@@ -10,7 +10,7 @@
 
 ## 复现步骤
 
-在 pluto_sdr 目录使用当前 Python 环境和 [NANO 构建依赖](../../docs/NANO.md)。设置 BTLE_HDL_ROOT 为已封装的 ADI v0.39 HDL 临时副本。不能混装 CLG225 或 S5 模块；唯一加载目标是 build/nano-link-v2。旧的 build/nano-link 是分片尾包修正前的开发产物，禁止加载。
+在仓库根目录使用当前 Python 环境和 [NANO 构建依赖](../../docs/NANO.md)。设置 BTLE_HDL_ROOT 为已封装的 ADI v0.39 HDL 临时副本。不能混装 CLG225 或 S5 模块；唯一加载目标是 build/nano-link-v2。旧的 build/nano-link 是分片尾包修正前的开发产物，禁止加载。
 
 ~~~powershell
 .\fpga\link\test.ps1
@@ -38,7 +38,7 @@ wsl.exe -d Ubuntu --exec bash scripts/build_nano_ram_driver.sh --link
 ## 数据路径与实现边界
 
 1. [板端校准](calibrate.inc)：开始时 PS 保存 RX 档 0–4，逐一校准 CH0–36，通过 AXI 0x230 写入 37 × 16 字节。0x234 的高 24 位识别 LNK，低位仅在整表写齐后允许置位。退出时恢复。频率索引 0/12/39 为主广播；数据信道 0–10 对应索引 1–11，11–36 对应 13–38。
-2. [跟踪器](rtl/link_tracker.v)：16 MHz AA 时钟，首窗起点按前后 AA 相对时间换算，首个有效包重定锚。比下个事件锚点提前 500 µs 申请切换。用 [CSA](rtl/link_csa.v) 计算选择与重映射；按 instant 应用信道图、连接参数和 PHY 更新。机制参考 [Bluetooth Core Vol 6 Part B](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core_v6.3/out/en/low-energy-controller/link-layer-specification.html) 与现有 [nRF 实验链路](../../../src/hr_link.c)。
+2. [跟踪器](rtl/link_tracker.v)：16 MHz AA 时钟，首窗起点按前后 AA 相对时间换算，首个有效包重定锚。比下个事件锚点提前 500 µs 申请切换。用 [CSA](rtl/link_csa.v) 计算选择与重映射；按 instant 应用信道图、连接参数和 PHY 更新。机制参考 [Bluetooth Core Vol 6 Part B](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core_v6.3/out/en/low-energy-controller/link-layer-specification.html) 与现有 [nRF 实验链路](https://github.com/twiceand/zephyr/blob/3bdb8b2446aba1a93f10dc47906e0c86aabe5e9e/samples/bluetooth/sniffer/src/hr_link.c)。
 3. [调谐](rtl/link_tuner.v)：保留主广播档 0–2，每跳向非活动档 3/4 交替写入校准值，修正同 ALC 冲突，检查档号和 PLL 锁定，稳定后重新允许 IQ。PS 不逐跳发命令。500 µs 是设计提前量，不是板测延迟。
 4. [接收核适配](build_link.py)：分离暂存 RTL，切换 AA、CRCInit、信道 0 去白化及采样相位步进。保留 64 字节槽。数据 flags[7] 表示 LL、[6] 表示 2M、[5:4] 方向 0/1/2 未知/中心/外设、[3] 后续分片、[1:0] CRC 标记。phase[5:3] 为分片编号；epoch 高 16 位为轮次低字，低 16 位为事件号。第一个分片序号记为整包 Seq。每槽最多 42 字节，一帧最多 7 槽；只在最后一个握手后重新启动接收。
 5. [主机重组](../../host/link.py)先检查连续性、分片元数据、连接上下文并独立复核 CRC，使用原始 AA、方向、PHY 和硬件时间封装 LINKTYPE 256。Wireshark 原生解析 LL、L2CAP、ATT。硬件槽分片不同于 L2CAP 分片，后者由 Wireshark 重组。工具栏筛选不改变跟踪上下文。

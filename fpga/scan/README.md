@@ -55,7 +55,7 @@ fault：1 缺少 Profile 或配置非法；2 SPI 冲突；3 调谐或锁定失�
 
 ## 构建与验证
 
-在 pluto_sdr 根目录，沿用 [NANO 环境](../../docs/NANO.md) 的 BTLE_HDL_ROOT、Vivado 和隔离内核。每个命令均需通过再继续。仅在相同板型、匹配内核、无其他接收客户端时上板。
+在仓库根目录，沿用 [NANO 环境](../../docs/NANO.md) 的 BTLE_HDL_ROOT、Vivado 和隔离内核。每个命令均需通过再继续。仅在相同板型、匹配内核、无其他接收客户端时上板。
 
 ~~~powershell
 .\.venv\Scripts\python.exe -B fpga/scan/build_scan.py --implement
@@ -72,7 +72,7 @@ wsl.exe -d Ubuntu --exec bash scripts/build_nano_ram_driver.sh --scan
 
 ### 反复启停与计数对账
 
-已加载扫描镜像及修订驱动时，关闭其他 IIO 客户端，从 pluto_sdr 根目录运行：
+已加载扫描镜像及修订驱动时，关闭其他 IIO 客户端，从仓库根目录运行：
 
 ~~~powershell
 .\.venv\Scripts\python.exe -B -m host.scan_test --runs 112

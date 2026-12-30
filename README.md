@@ -4,7 +4,15 @@
 
 ## 从哪里开始
 
-以下命令和文档中的本地路径均以 `samples/bluetooth/sniffer/pluto_sdr` 为工作目录。Windows 主机使用 Python 3.12 x64；协议分析需要 TShark，图形界面使用 Wireshark。
+```powershell
+git clone https://github.com/twiceand/pluto_sdr_bt_sniffer.git
+Set-Location pluto_sdr_bt_sniffer
+.\setup.ps1
+```
+
+本项目从 Zephyr 的 `samples/bluetooth/sniffer/pluto_sdr` 子目录独立维护。迁移保留了 58 次提交的文件树、作者、时间和提交说明；路径与父提交变化导致 Git 哈希不同，见[提交对照表](docs/commit-map.tsv)。主机测试不需要完整的 Zephyr 仓库。
+
+以下命令和文档中的本地路径均以 `pluto_sdr_bt_sniffer` 为工作目录。Windows 主机使用 Python 3.12 x64；协议分析需要 TShark，图形界面使用 Wireshark。
 
 | 目标 | 入口 |
 |---|---|
@@ -55,7 +63,7 @@
 
 更新后退出 Wireshark，运行 `.\install_extcap.ps1`，再使用 **PlutoSDR_BLE** 打开原始 PCAPNG。**No Empty** 仅隐藏空 LL 包，不删除包。**GATT**、**HR** 和 **Battery** 分别筛选已映射属性、心率和电量。也可使用 `pluto_ble.uuid == 0x2a04`、`pluto_ble.bpm`、`pluto_ble.battery`、`pluto_ble.rr`。
 
-手机复用缓存而未交换完整服务表时，原生 ATT 树可能保留 Unknown。对实验板 `fb:95:41:d4:32:26`，插件根据[本地固件配置](../../peripheral_hr/prj.conf)、[GAP](../../../../subsys/bluetooth/host/gatt.c)、[电量](../../../../subsys/bluetooth/services/bas/bas.c)、[设备信息](../../../../subsys/bluetooth/services/dis.c)和[心率](../../../../subsys/bluetooth/services/hrs.c)布局补充 Info 和独立的 Bluetooth GATT (Zephyr HR profile) 树。连接后的设备名也来自该配置。此表是指定固件的推断，不是空口发现结果；更换固件后须核对句柄。遇到其他外设、当前帧 UUID 冲突或没有关联句柄的响应时，不套用该表。原始 LL 字节和原生 ATT 树不变。
+手机复用缓存而未交换完整服务表时，原生 ATT 树可能保留 Unknown。对实验板 `fb:95:41:d4:32:26`，插件根据[本地固件配置](https://github.com/twiceand/zephyr/blob/3bdb8b2446aba1a93f10dc47906e0c86aabe5e9e/samples/bluetooth/peripheral_hr/prj.conf)、[GAP](https://github.com/twiceand/zephyr/blob/3bdb8b2446aba1a93f10dc47906e0c86aabe5e9e/subsys/bluetooth/host/gatt.c)、[电量](https://github.com/twiceand/zephyr/blob/3bdb8b2446aba1a93f10dc47906e0c86aabe5e9e/subsys/bluetooth/services/bas/bas.c)、[设备信息](https://github.com/twiceand/zephyr/blob/3bdb8b2446aba1a93f10dc47906e0c86aabe5e9e/subsys/bluetooth/services/dis.c)和[心率](https://github.com/twiceand/zephyr/blob/3bdb8b2446aba1a93f10dc47906e0c86aabe5e9e/subsys/bluetooth/services/hrs.c)布局补充 Info 和独立的 Bluetooth GATT (Zephyr HR profile) 树。连接后的设备名也来自该配置。此表是指定固件的推断，不是空口发现结果；更换固件后须核对句柄。遇到其他外设、当前帧 UUID 冲突或没有关联句柄的响应时，不套用该表。原始 LL 字节和原生 ATT 树不变。
 
 [独立连接版工程与验收](fpga/link/README.md)为自有 Zephyr 心率板增加未加密的单连接跟踪。只有配套镜像和驱动提供 hr_follow 时此接口才出现，不会把旧 Auto Scan 冒充连接模式。先启动 HR Follow，再从手机发起连接。可过滤 `btle.control_opcode`、`btl2cap`、`btatt`、`pluto_ble.event == 0`。收到加密启动、连接终止或超时会回到广播；不支持中途接入已建链的会话。
 

@@ -6,14 +6,14 @@
 
 ## 来源和分工
 
-- [JiaoXianjun/BTLE](https://github.com/JiaoXianjun/BTLE/tree/85401861e8f4b04b90cbaa0394c0f9d45ed02f18) 的基准提交为 `85401861e8f4b04b90cbaa0394c0f9d45ed02f18`。从同一基线迁入原有 Pluto RTL、板级设计、UIO 程序、CLI 和回归数据。当前 `BTLE` 是独立 Git 工作树，移植提交为 `81465f6180347b00ad2611cea593947a5c610c03`。外层 Zephyr 仓库保存了对应的[增量 Git 包](../deps/btle-pluto.bundle)。
+- [JiaoXianjun/BTLE](https://github.com/JiaoXianjun/BTLE/tree/85401861e8f4b04b90cbaa0394c0f9d45ed02f18) 的基准提交为 `85401861e8f4b04b90cbaa0394c0f9d45ed02f18`。从同一基线迁入原有 Pluto RTL、板级设计、UIO 程序、CLI 和回归数据。当前 `BTLE` 是独立 Git 工作树，移植提交为 `81465f6180347b00ad2611cea593947a5c610c03`。本仓库保存了对应的[增量 Git 包](../deps/btle-pluto.bundle)。
 - 接收 RTL（`BTLE/verilog/pluto/btle_rx_pluto_top.v`） 处理成对 IQ、跨时钟传输、GFSK 解调、广播访问地址检测、去白化、CRC 和排队。设计以 8 MSPS 接收，16 MHz 基带，采样相位掩码 `0x11`。AXI-Lite 窗口从 `0x43c00000` 开始，长 4096 字节。32 个队列槽各占 64 字节。
 - Linux IIO 驱动（`BTLE/firmware/pluto/iio/README.md`） 通过寄存器启动接收、读取队首并按序号弹出，经 `ble-adv-rx` 和系统 iiod 上传原始记录。空闲时每约 100 ms 上传一条零长度心跳。该版本没有在开机时访问这一组 AXI 寄存器。原 UIO 版本留作对照，两种驱动不能同时占用相同地址。
 - [Windows 适配层](../host/pluto.py) 配置接收频点并读取 USB IIO。每条记录的时间是检测到广播访问地址时的硬件计数。上位机转换为 10 ns 单位，舍入误差最大 5 ns。实时模式用首个有效包的主机接收时间估计起点，未与 UTC 同步。主机独立复核 PDU 长度和 CRC 后生成纳秒 PCAP。
 
-## 从 Zephyr 提交恢复 BTLE 源码
+## 从增量包恢复 BTLE 源码
 
-仅在新检出的 `pluto_sdr` 目录中还没有 `BTLE` 时执行。需要完整的上游基线历史，移植提交从本地增量包导入。用 `git -C BTLE rev-parse HEAD` 核对上面的移植提交。
+仅在新检出的 `pluto_sdr_bt_sniffer` 目录中还没有 `BTLE` 时执行。需要完整的上游基线历史，移植提交从本地增量包导入。用 `git -C BTLE rev-parse HEAD` 核对上面的移植提交。
 
 ```powershell
 git clone --no-checkout https://github.com/JiaoXianjun/BTLE.git BTLE
