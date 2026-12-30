@@ -20,25 +20,28 @@ def bind(board, path):
 def upgrade(board, info, driver):
     board.check_image()
     require(board.run(f"cat {MANAGER}/state") == "operating", "PL not running")
-    variant = board.run(f"if test -f {DEV}/iio:device*/scan_stream; then echo stream-v1; else echo bounded; fi")
-    require(variant in ("stream-v1", "bounded"), "unknown module")
+    variant = board.run(f"if test -f {DEV}/iio:device*/fixed_stream_v2; then echo fixed-v2; "
+                        f"elif test -f {DEV}/iio:device*/scan_stream_v2; then echo stream-v2a; "
+                        f"elif test -f {DEV}/iio:device*/scan_stream; then echo stream-v1; else echo bounded; fi")
+    require(variant in ("fixed-v2", "stream-v2a", "stream-v1", "bounded"), "unknown module")
     previous = read_meta(OUT / f"driver-{variant}/verified.json")
     require(info["ram_sha256"] == previous["ram_sha256"], "different PL; use normal RAM loading")
+    board.run(f"test ! -f {DEV}/iio:device*/scan_stream_id")
     old_hash = previous["module_sha256"]
+    require(old_hash != info["module_sha256"], "module already staged")
     old = f"/tmp/ble-{old_hash[:12]}-ble_adv_rx.ko"
     pl = "/lib/firmware/ble-" + info["ram_sha256"][:12] + "-nano-pl.bin"
     for path, digest in ((pl, info["ram_sha256"]), (old, old_hash)):
         require(board.run(f"sha256sum {path}").split()[0] == digest, f"Unverified RAM file: {path}")
     new = board.upload(driver, "ble_adv_rx.ko")
     board.run(f"test -L {DEV}/driver && test -f {DEV}/iio:device*/scan_test && "
-              f"test ! -f {DEV}/iio:device*/scan_stream_v2 && "
               f'test "$(cat {DEV}/iio:device*/buffer/enable)" = 0 && '
               'test "$(cat /sys/module/ble_adv_rx/refcnt)" = 0')
     # The normal (non-forced) unload must also refuse an in-use module.
     board.run("rmmod ble_adv_rx && test ! -d /sys/module/ble_adv_rx")
     try:
         bind(board, new)
-        board.run(f"test -f {DEV}/iio:device*/scan_stream_v2")
+        board.run(f"test -f {DEV}/iio:device*/scan_stream_v2 && test -f {DEV}/iio:device*/scan_stream_id")
     except Exception:
         if board.run("test -d /sys/module/ble_adv_rx && echo yes || echo no") == "yes":
             board.run("rmmod ble_adv_rx")

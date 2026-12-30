@@ -34,11 +34,13 @@ class Console:
     def _line(self, text):
         self.io.write(text.encode("ascii") + b"\r")
 
-    def _read(self, until, seconds=4):
+    def _read(self, until, seconds=4, *, login=False):
         end = time.monotonic() + seconds
         got = bytearray()
         while time.monotonic() < end:
             got.extend(self.io.read(min(max(1, self.io.in_waiting), 8192)))
+            if login and (b"Login incorrect" in got or LOGIN in got):
+                raise PermissionError("Pluto returned to the login prompt; no upgrade performed")
             if until in got:
                 return bytes(got)
             if len(got) > 4_194_304:
@@ -60,7 +62,10 @@ class Console:
             self._line("root")
             self._read(b"Password:")
             self._line(password)
-            self._read(b"# ", 5)
+            try:
+                self._read(b"# ", 12, login=True)
+            except TimeoutError as exc:
+                raise TimeoutError("No Pluto shell prompt after login; no upgrade performed") from exc
             self.logged_in = True
             if self.run("uname -r") != KERNEL:
                 raise RuntimeError("Different kernel: stop before any RAM changes")
