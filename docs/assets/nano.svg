@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 460" fill="none" stroke-linejoin="round" stroke-linecap="round">
+<defs>
+ <pattern id="grid" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".9" fill="#9ab2e0"/></pattern>
+ <linearGradient id="pcb" x2="1" y2="1"><stop stop-color="#397aff"/><stop offset="1" stop-color="#0636bc"/></linearGradient>
+ <linearGradient id="metal" x2="0" y2="1"><stop stop-color="#abc6ff"/><stop offset=".42" stop-color="white"/><stop offset=".58" stop-color="#dae8ff"/><stop offset="1" stop-color="#6c94e1"/></linearGradient>
+ <linearGradient id="gold" x2="0" y2="1"><stop stop-color="#ffdf8c"/><stop offset=".4" stop-color="#fff0bb"/><stop offset=".5" stop-color="#fab337"/><stop offset="1" stop-color="#cd7315"/></linearGradient>
+ <pattern id="pins" width="7" height="7" patternUnits="userSpaceOnUse"><path stroke="#accaff" stroke-width="3" d="M3 0v7"/></pattern>
+ <pattern id="pads" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r="3" stroke="#ffdd94" stroke-width="1.7" fill="#08266c"/></pattern>
+ <pattern id="bus" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 1h4" stroke="#8abfff" stroke-width="1"/></pattern>
+ <g id="cap" stroke="#092569" stroke-width="1"><rect y="2" width="16" height="8" rx="1" fill="#0c2778"/><rect width="16" height="7" rx="1" fill="#dbeaff"/><path fill="#668adc" d="M4 0h8v7H4z"/></g>
+ <g id="row"><use href="#cap"/><use href="#cap" x="21"/><use href="#cap" x="42"/><use href="#cap" x="63"/></g>
+ <g id="chip">
+ <path fill="url(#pins)" d="M-49-62h98V62h-98z"/><path transform="rotate(90)" fill="url(#pins)" d="M-49-62h98V62h-98z"/>
+ <rect x="-56" y="-52" width="114" height="114" rx="5" fill="#071d62"/>
+ <rect x="-59" y="-59" width="114" height="114" rx="5" fill="#102957" stroke="#adcfff" stroke-width="1.6"/>
+ <rect x="-51" y="-51" width="98" height="98" rx="4" stroke="#426091"/>
+ <circle cx="-43" cy="-43" r="3" fill="#c2daff"/>
+ </g>
+ <g id="port" stroke="#713f13" stroke-width="1.3">
+ <path d="M-10-25h56v50h-56z" fill="url(#gold)"/><path d="M-17-20h24l7 10v20L7 20h-24z" fill="#ffc455"/><path d="M-50-16h40v32h-40z" fill="url(#gold)"/>
+ <path d="M-44-16v32m5-32v32m5-32v32m5-32v32m5-32v32m5-32v32" stroke="#955113" stroke-width="2"/>
+ <ellipse cx="-50" rx="9" ry="16" fill="#ffda79"/><ellipse cx="-50" rx="6" ry="12" fill="#fff7d7"/><ellipse cx="-50" rx="2" ry="5" fill="#693f18"/>
+ </g>
+</defs>
+<rect x="14" y="14" width="612" height="432" fill="url(#grid)" opacity=".64"/>
+<g stroke="#7295ca"><path d="M14 24h20m-10-10v20m582-10h20m-10-10v20M14 436h20m-10-10v20m582-10h20m-10-10v20"/></g>
+<g transform="matrix(.84 -.46 .84 .46 70 251)">
+ <rect x="-30" y="41" width="351" height="229" rx="16" fill="#92b7ff" opacity=".24"/>
+ <rect x="-15" y="16" width="351" height="229" rx="16" fill="#b0cfff" opacity=".5"/>
+ <rect x="-9" y="9" width="350" height="228" rx="15" fill="#06256f" stroke="#06256f" stroke-width="3"/>
+ <rect width="350" height="228" rx="15" fill="url(#pcb)" stroke="#092c91" stroke-width="2"/>
+ <rect x="6" y="6" width="338" height="216" rx="11" stroke="#83b8ff"/>
+ <path fill="url(#bus)" d="M12 53h320v39H12zm0 79h317v36H12zm122 48h159v22H134z"/>
+ <g stroke="#88bcff" stroke-width="1.3"><path d="M16 24h55l27 27h116l18-18h66m-280-5h51l27 27h120l18-18h64M30 97h97l44 44v65m-141-105h95l42 42v63m-137-101h93l40 40v61M21 185h45l18-18h52l16 16v26M18 190h51l18-18h46l14 14v23m124-79 18 18v32l30 30h17m-59-84 18 18v34l26 26h15"/></g>
+ <path fill="url(#pads)" d="M94 10h189v15H94zm-55 191h97v15H39zm248-6h33v21h-33z"/>
+ <g fill="#092674" stroke="#ffcf70" stroke-width="4"><circle cx="18" cy="18" r="7"/><circle cx="331" cy="18" r="7"/><circle cx="18" cy="209" r="7"/><circle cx="331" cy="209" r="7"/></g>
+ <use href="#port" x="-2" y="63"/><use href="#port" x="-2" y="151"/>
+ <use href="#chip" transform="translate(99 111) scale(.69)"/><use href="#chip" x="213" y="111"/>
+ <use href="#row" x="172" y="33"/><use href="#row" x="171" y="180"/><use href="#row" x="62" y="47"/><use href="#row" x="62" y="162"/>
+ <use href="#row" transform="translate(142 71) rotate(90)"/>
+ <use href="#row" transform="translate(288 74) rotate(90)"/>
+ <g fill="#fff" font-family="Consolas,monospace" text-anchor="middle"><text x="98" y="113" font-size="14">AD9363</text><text x="211" y="108" font-weight="bold" font-size="24">ZYNQ</text><text x="211" y="126" font-size="11" letter-spacing="2">XC7Z010</text><text x="215" y="213" font-size="11" letter-spacing="2">BLE / RX</text></g>
+ <g stroke="#0d3384" stroke-width="2"><path fill="#6584c9" d="M301 93h56v54h-56z"/><path fill="url(#metal)" d="M311 82h56v54h-56z"/><path fill="#0a2259" d="M367 82v54l-10 11V93z"/><path d="M326 93h9m-9 31h9" stroke-width="4"/></g>
+ <rect x="298" y="40" width="23" height="30" rx="4" fill="url(#metal)" stroke="#143576"/>
+ <circle cx="304" cy="168" r="6" fill="#7cffe0" stroke="#0b3069" stroke-width="2"/>
+</g>
+<g stroke="#1656e7" stroke-width="3"><path d="M53 259q-11-21 8-35m-22 43q-17-35 15-58m-29 66q-22-47 22-81"/></g>
+<g stroke="#2459cf" stroke-width="1.3"><path d="M210 250V114l-25-25H78M334 184V78l23-23h102M473 149l59 59v118l26 26h21"/><g fill="#fff" stroke-width="2"><circle cx="210" cy="250" r="4"/><circle cx="334" cy="184" r="4"/><circle cx="473" cy="149" r="4"/></g></g>
+<g fill="#1648b8" font-family="Consolas,monospace" font-size="14" font-weight="bold"><text x="78" y="79">01 / RF IN</text><text x="357" y="45">02 / FPGA</text><text x="544" y="321">03 / USB</text></g>
+</svg>

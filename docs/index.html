@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BT Sniffer · 用 PlutoSDR NANO 在 Wireshark 里看见 BLE 跳频</title>
+<meta name="description" content="BT Sniffer 在 Zynq FPGA 上接收低功耗蓝牙信号，经 USB IIO 将数据包送入 Wireshark。探索真实跳频记录，下载仿真 PCAP，或用 PlutoSDR NANO 搭建接收链。">
+<meta name="theme-color" content="#f8faff">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/trace.js" defer></script>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="mark" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#1855ed"/><path d="M7 18h4l3-9 5 18 4-14 2 5h4" stroke="white" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="git" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .6a11.7 11.7 0 0 0-3.7 22.8c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.3-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.4-1.3-5.4-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.6 11.6 0 0 1 6 0C17.3 4.8 18.3 5 18.3 5c.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.4 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.7 11.7 0 0 0 12 .6Z"/></symbol>
+</defs></svg>
+<header id="top"><nav class="wrap">
+<a class="brand" href="#top"><svg aria-hidden="true"><use href="#mark"/></svg>BT Sniffer</a>
+<a href="#trace">实测回放</a><a href="#modes">抓包模式</a><a href="#start">快速开始</a>
+<a class="repo" href="https://github.com/twiceand/pluto_sdr_bt_sniffer"><svg aria-hidden="true"><use href="#git"/></svg>GitHub ↗</a>
+</nav></header>
+<main class="wrap">
+<section class="hero">
+<div>
+<div class="tag">PLUTOSDR NANO &nbsp; / &nbsp; BLE SNIFFER</div>
+<h1>从空口到 <span>Wireshark</span></h1>
+<p>看见一次 BLE 连接如何跳频。BT Sniffer 用 Zynq FPGA 接收蓝牙低功耗数据包，通过 USB 送进 Wireshark，从广播、建连一路看到 ATT 通知。</p>
+<div class="actions"><a class="btn primary" href="#start">快速开始 <b>→</b></a><a class="btn" href="#trace"><i></i>回放实测数据</a></div>
+</div>
+<img src="assets/nano.svg" width="640" height="460" alt="接收链示意图：AD9363 射频输入、Zynq FPGA 处理、USB 输出">
+</section>
+<section id="trace" class="scope">
+<div class="head"><div><div class="tag">AIR TRACE &nbsp; / &nbsp; 01</div>
+<h2>451 毫秒，跟着连接跳频</h2></div><a href="https://github.com/twiceand/pluto_sdr_bt_sniffer/blob/main/docs/NANO.md">查看实测记录 ↗</a></div>
+<p>手机连接 Zephyr 心率板时，NANO 在 CH38 收到建连请求。点选下方节点，查看接下来 15 个连接事件的信道和速率。</p>
+<div id="viewer" hidden>
+<div class="legend"><span>LE 1M</span><span>LE 2M</span><button id="play" type="button">▶ 逐帧回放</button></div>
+<div class="plot"><div class="scale" aria-hidden="true"><span>CH 39</span><span>CH 26</span><span>CH 13</span><span>CH 00</span></div>
+<div id="chart" role="group" aria-label="按时间排列的代表帧，支持左右方向键"><svg viewBox="0 0 1500 390" preserveAspectRatio="none" aria-hidden="true"><polyline id="line"/></svg></div></div>
+<div id="detail" aria-live="polite"></div>
+</div>
+<noscript>第 180 帧 CH38 建连 → 第 181 帧 CH19 → 第 189 帧 CH27 → 第 191 帧 CH7 → … → 第 213 帧 CH6 收到 LE 2M 的 ATT 通知。</noscript>
+<small>每个连接事件选取一帧，横向按事件顺序等距排列。此次 62 秒测试中，手机成功重连 7 次，单射频分时扫描捕获 3 次建连请求，3 次都跟到了 ATT。</small>
+</section>
+<section id="modes" class="block">
+<div class="tag">CAPTURE MODES &nbsp; / &nbsp; 02</div><h2>从一条广播开始</h2>
+<div class="modes">
+<article><svg viewBox="0 0 220 55" aria-hidden="true"><path d="M0 10H220M0 28H220M0 46H220"/><path d="M5 10h39m17 0h39m17 0h39m17 0h39"/></svg>
+<h3>固定信道</h3><p>只想看一台设备的广播？默认守在 CH37，观察相邻广播包的时间间隔，不必等待接收机切回。</p>
+<a href="https://github.com/twiceand/pluto_sdr_bt_sniffer#readme">Wireshark 配置 ↗</a></article>
+<article><svg viewBox="0 0 220 55" aria-hidden="true"><path d="M0 10H220M0 28H220M0 46H220"/><path d="M5 10h26m10 18h26m10 18h26m10-36h26m10 18h26m10 18h26"/></svg>
+<h3>三信道扫描</h3><p>FPGA 在 CH37、38、39 间轮换，默认每个信道停留 10 ms。适合观察周围的广播，不会自动跟入连接。</p>
+<a href="https://github.com/twiceand/pluto_sdr_bt_sniffer/blob/main/docs/FPGA_SCAN.md">扫描原理 ↗</a></article>
+<article><svg viewBox="0 0 220 55" aria-hidden="true"><path d="M0 10H220M0 28H220M0 46H220"/><path d="M5 10h14m10 18h14m10-7h14m10 25h14m10-20h14m10-11h14m10 21h14m10-10h14m10 20h14"/></svg>
+<h3>HR Follow 连接跟踪</h3><p>先开始捕获，再让手机连接指定的 Zephyr 心率板。支持单条未加密连接和 LE 1M / 2M，启动加密后回到广播。</p>
+<a href="https://github.com/twiceand/pluto_sdr_bt_sniffer/tree/main/fpga/link">连接版工程 ↗</a></article>
+</div>
+</section>
+<section id="start" class="block">
+<div class="tag">QUICK START &nbsp; / &nbsp; 03</div><h2>用 Wireshark 打开第一包</h2>
+<div class="start">
+<div><h3>没有板卡？先看样例</h3><p>下载后直接用 Wireshark 打开，展开 Bluetooth Low Energy Link Layer，查看 6 帧 ADV_NONCONN_IND 广播。样例来自仿真，不含上面的实测连接。</p>
+<a class="btn primary" href="https://raw.githubusercontent.com/twiceand/pluto_sdr_bt_sniffer/main/examples/iio.pcap">下载仿真 PCAP <b>↓</b></a></div>
+<div><h3>已有 NANO？安装主机端</h3>
+<p>准备 Windows、Python 3.12 x64 和 Wireshark，在 PowerShell 中运行：</p>
+<div class="terminal"><button type="button" id="copy" hidden>复制</button><pre><code>git clone https://github.com/twiceand/pluto_sdr_bt_sniffer.git
+cd pluto_sdr_bt_sniffer
+.\setup.ps1
+.\install_extcap.ps1</code></pre></div>
+<p>重启 Wireshark，选择 PlutoSDR_BLE 配置。实时接收还需要<a href="https://github.com/twiceand/pluto_sdr_bt_sniffer/blob/main/docs/NANO.md">加载匹配的 FPGA 和驱动 ↗</a>。NANO 使用 CLG400，切勿加载标准 Pluto 的 CLG225 镜像。</p></div>
+</div></section>
+</main>
+<footer class="wrap"><a class="brand" href="#top"><svg aria-hidden="true"><use href="#mark"/></svg>BT Sniffer</a><span>仅用于自有或获授权的设备测试</span><a href="https://github.com/twiceand/pluto_sdr_bt_sniffer">查看源码 ↗</a></footer>
+</body></html>
