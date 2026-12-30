@@ -53,8 +53,10 @@ def replay_live(slots, path):
     attrs["scan_stream_v2"] = ctl
     rx = NS(attrs=attrs, sample_size=64, find_channel=lambda *args: channel,
             set_kernel_buffers_count=lambda count: None)
-    phy = NS(reg_read=lambda reg: 0,
-             find_channel=lambda *args: NS(attrs={"powerdown": NS(value="1")}))
+    channels = {("altvoltage1", True): NS(attrs={"powerdown": NS(value="1")}),
+                ("voltage0", False): NS(attrs=dict(sampling_frequency=NS(value="30720000"),
+                    rf_bandwidth=NS(value="18000000"), gain_control_mode=NS(value="slow_attack")))}
+    phy = NS(reg_read=lambda reg: 0, find_channel=lambda *args: channels[args])
     ctx = NS(find_device={"ble-adv-rx": rx, "ad9361-phy": phy}.get, set_timeout=lambda ms: None)
     api = NS(Buffer=lambda *args: NS(refill=lambda: None, read=read))
     path.touch(exist_ok=False)

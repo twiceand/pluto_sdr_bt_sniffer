@@ -54,8 +54,13 @@ class AutoScanTests(unittest.TestCase):
             def value(self, v):
                 events.append(v)
 
+        rx_attrs = dict(sampling_frequency=NS(value="30720000"), rf_bandwidth=NS(value="18000000"),
+                        gain_control_mode=NS(value="slow_attack"))
+
         class Phy:
             def find_channel(self, name, output):
+                if (name, output) == ("voltage0", False):
+                    return NS(attrs=rx_attrs)
                 assert (name, output) == ("altvoltage1", True)
                 return NS(attrs={"powerdown": NS(value="1")})
 
@@ -64,6 +69,7 @@ class AutoScanTests(unittest.TestCase):
                 return 0
 
         with self.assertRaises(OSError), arm_scan(Phy(), NS(attrs={"scan_stream_v2": Ctl()}), ScanPlan(6, 25)):
+            self.assertEqual([v.value for v in rx_attrs.values()], ["8000000", "2000000", "fast_attack"])
             raise OSError("failed to open")
         self.assertEqual(events, ["6 25", "0"])
         with arm_scan(Phy(), NS(attrs={"scan_stream_v2": Ctl()}), 38):

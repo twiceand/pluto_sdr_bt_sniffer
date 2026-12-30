@@ -83,18 +83,21 @@ def _attr(device, channel, name, output=False):
     return ch.attrs[name]
 
 
+def _rx_settings(phy):
+    return [
+        (_attr(phy, "voltage0", "sampling_frequency"), 8_000_000),
+        (_attr(phy, "voltage0", "rf_bandwidth"), 2_000_000),
+        (_attr(phy, "voltage0", "gain_control_mode"), "fast_attack"),
+    ]
+
+
 @contextmanager
 def tune(phy, rx, channel):
     """Set a fixed RX channel. Restore RX controls on failure or exit. Never enable TX."""
     # The AD9363 fractional synthesizer reports 2,401,999,998 Hz after a
     # 2,402,000,000 Hz request on the Nano. Only the RX LO has this allowance.
     rx_lo = _attr(phy, "altvoltage0", "frequency", True)
-    settings = [
-        (_attr(phy, "voltage0", "sampling_frequency"), 8_000_000),
-        (_attr(phy, "voltage0", "rf_bandwidth"), 2_000_000),
-        (_attr(phy, "voltage0", "gain_control_mode"), "fast_attack"),
-        (rx_lo, LO[channel]),
-    ]
+    settings = _rx_settings(phy) + [(rx_lo, LO[channel])]
     powerdown = _attr(phy, "altvoltage1", "powerdown", True)
     previous = [attr.value.strip() for attr, _ in settings]
     selector = rx.attrs["channel"]
@@ -248,6 +251,16 @@ def arm_scan(phy, rx, plan):
         time.sleep(0.05)
     if phy.reg_read(0x25a) != 0:
         raise RuntimeError("RX Fast Lock already active; stop other RX clients first")
+    # After a cold boot the PHY can still be at 30.72 MSPS. Keep the
+    # dedicated RX path at the FPGA rate across buffer lifetimes. The
+    # kernel owns LO and profile calibration; do this before arming it.
+    settings = _rx_settings(phy)
+    for attr, value in settings:
+        if attr.value.strip() != str(value):
+            _write(attr, value)
+    for attr, value in settings:
+        if attr.value.strip() != str(value):
+            raise RuntimeError(f"RX configuration changed before scan: expected {value}")
     armed = False
     try:
         if isinstance(plan, ScanPlan):

@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import doctor
-from host.pluto import SLOT, normalize, pluto_records, _stream, tune
+from host.pluto import SLOT, ScanPlan, arm_scan, normalize, pluto_records, _stream, tune
 from host.records import RECORD, Record, STATUS
 
 GOOD = bytes.fromhex("420d0605040302c10609506c75746f14f5bc")
@@ -52,6 +52,24 @@ class FakeIIO:
 
 
 class PlutoIIOTests(TestCase):
+    def test_follow_checks_idle_and_rx_readback_before_arming(self):
+        hw = FakeIIO()
+        hw.tx.attrs["powerdown"].value = "1"
+        ctl = NS(value="0")
+        hw.rx.attrs.update(scan_stream_v2=ctl, hr_follow=NS(value="1"))
+        plan = ScanPlan(follow=True)
+        hw.phy.reg_read = lambda reg: 1
+        with self.assertRaisesRegex(RuntimeError, "Fast Lock"), arm_scan(hw.phy, hw.rx, plan):
+            self.fail("competing RX client")
+        self.assertEqual(hw.chan.attrs["sampling_frequency"].value, "3000000")
+        hw.phy.reg_read = lambda reg: 0
+        with patch("host.pluto._write") as write:
+            with self.assertRaisesRegex(RuntimeError, "8000000"), arm_scan(hw.phy, hw.rx, plan):
+                self.fail("unverified clock")
+            self.assertEqual(write.call_count, 3)
+        self.assertEqual(ctl.value, "0")
+        self.assertEqual(hw.lo.attrs["frequency"].value, "2401000000")
+
     def test_only_rx_lo_allows_small_pll_rounding(self):
         class Rounded:
             def __init__(self, offset):
