@@ -1,6 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* RX-only acceptance run. Hold SPI0 from the final PS ID/profile check
  * through the last physical CS release. No userspace SPI writes per hop. */
+#include <linux/completion.h>
+
+struct scan_stream {
+    struct completion started;
+    u32 original, programmed, mask, cycles;
+    int trim[3];
+    int result;
+};
+
+static int scan_stream_enable(struct iio_dev *indio);
+static int scan_stream_disable(struct iio_dev *indio);
+
 #define SC_CTL 0x204
 #define SC_DWELL 0x208
 #define SC_PROFILE 0x20c
@@ -57,7 +69,44 @@ static int scan_drain(struct ble_rx *rx, struct scan_result *r)
     return 0;
 }
 
-static int scan_once(struct ble_rx *rx, struct scan_result *r,
+/* The worker owns the SPI mutex across the entire stream. Do not access
+ * the PHY from this loop. Heartbeats unblock userspace even on quiet RF. */
+static int stream_slots(struct iio_dev *indio)
+{
+    struct ble_rx *rx = iio_priv(indio);
+    unsigned long next = jiffies + BLE_HEARTBEAT;
+    unsigned long idle = next;
+    u8 beat[BTLE_SLOT_WORDS * 4] = {};
+
+    beat[BTLE_SLOT_OFF_CH] = 37 + __ffs(rx->live.mask);
+    WRITE_ONCE(rx->host_drops, 0);
+    WRITE_ONCE(rx->io_errors, 0);
+    if (ble_snapshot(rx))
+        return -EIO;
+    rx->live.result = 0;
+    complete(&rx->live.started);
+    while (!kthread_should_stop()) {
+        int n = ble_drain(indio);
+
+        if (n < 0 || (readl(rx->regs + SC_CTL) & SC_ERROR))
+            return -EIO;
+        if (time_after_eq(jiffies, next)) {
+            if (ble_snapshot(rx) || rx->fault || rx->iq_overflows)
+                return -EIO;
+            next = jiffies + BLE_HEARTBEAT;
+        }
+        if (n > 0) {
+            idle = jiffies + BLE_HEARTBEAT;
+        } else if (time_after_eq(jiffies, idle)) {
+            iio_push_to_buffers(indio, beat);
+            idle = jiffies + BLE_HEARTBEAT;
+        }
+        usleep_range(500, 1000);
+    }
+    return 0;
+}
+
+static int scan_once(struct ble_rx *rx, struct scan_result *r, struct iio_dev *stream,
                      u32 orig, u32 written, int *trim)
 {
     unsigned long expiry;
@@ -79,8 +128,8 @@ static int scan_once(struct ble_rx *rx, struct scan_result *r,
         writel(trim[k] & 0xffffff, rx->regs + SC_TRIM + 4*k);
     }
     writel(BIT(18) | (2 << 16), rx->regs + SC_PROFILE);
-    writel(7, rx->regs + SC_MASK);
-    writel(1000000, rx->regs + SC_DWELL);
+    writel(stream ? rx->live.mask : 7, rx->regs + SC_MASK);
+    writel(stream ? rx->live.cycles : 1000000, rx->regs + SC_DWELL);
     writel(1, rx->regs + SC_CTL);
     ret = readl_poll_timeout(rx->regs + SC_CTL, status,
                              status & SC_CLOSED, 10, BLE_TIMEOUT_US);
@@ -98,6 +147,10 @@ static int scan_once(struct ble_rx *rx, struct scan_result *r,
     ret = ble_run(rx, true);
     if (!ret) {
         writel(3, rx->regs + SC_CTL);
+        if (stream) {
+            ret = stream_slots(stream);
+            goto finish;
+        }
         expiry = jiffies + msecs_to_jiffies(1800);
         do {
             status = readl(rx->regs + SC_CTL);
@@ -111,6 +164,7 @@ static int scan_once(struct ble_rx *rx, struct scan_result *r,
             usleep_range(500, 1000);
         } while (time_before(jiffies, expiry));
     }
+finish:
     /* Clear GO, but retain the grant until the scheduler acknowledges. */
     writel(1, rx->regs + SC_CTL);
     stop = readl_poll_timeout(rx->regs + SC_CTL, status,
@@ -123,9 +177,12 @@ static int scan_once(struct ble_rx *rx, struct scan_result *r,
         return stop;
     /* Capture sticky faults and counters before fixed mode resumes writes.
      * Release the gate even when the final snapshot fails. */
-    ret = ret ?: scan_drain(rx, r) ?: ble_snapshot(rx);
+    if (!stream && !ret)
+        ret = scan_drain(rx, r);
+    stop = ble_snapshot(rx);
+    ret = ret ?: stop;
     writel(0, rx->regs + SC_CTL);
-    return ret ?: (r->hops < 90 || (status & SC_ERROR) ? -EIO : 0);
+    return ret ?: ((!stream && r->hops < 90) || (status & SC_ERROR) ? -EIO : 0);
 }
 
 static ssize_t scan_test_show(struct device *dev, struct device_attribute *attr,
@@ -145,33 +202,21 @@ static ssize_t scan_test_show(struct device *dev, struct device_attribute *attr,
     return ret;
 }
 
-static ssize_t scan_test_store(struct device *dev, struct device_attribute *attr,
-                               const char *buf, size_t len)
+static int scan_locked(struct ble_rx *rx, struct iio_dev *stream, u32 orig,
+                       u32 written, int *trim)
 {
-    struct iio_dev *indio = dev_to_iio_dev(dev);
-    struct ble_rx *rx = iio_priv(indio);
     struct device *target;
     struct spi_device *spi;
     struct spi_message msg;
     struct spi_transfer xfer = { .len = 3 };
-    u32 orig, written;
-    int trim[3], ret, k;
+    int ret;
     u8 *data;
 
-    if (sscanf(buf, "%u %u %d %d %d", &orig, &written,
-               &trim[0], &trim[1], &trim[2]) != 5 || orig > 0xffffff || written > 0xffffff)
-        return -EINVAL;
-    for (k = 0; k < 3; k++)
-        if (trim[k] < -524288 || trim[k] > 524288)
-            return -ERANGE;
-    ret = iio_device_claim_direct_mode(indio);
-    if (ret)
-        return ret;
     memset(&rx->scan, 0, sizeof(rx->scan));
     ret = -ENODEV;
     target = bus_find_device_by_name(&spi_bus_type, NULL, "spi0.0");
     if (!target)
-        goto release;
+        return -ENODEV;
     spi = to_spi_device(target);
     if (strcmp(spi->modalias, "ad9363a"))
         goto put;
@@ -194,14 +239,130 @@ static ssize_t scan_test_store(struct device *dev, struct device_attribute *attr
             (readl(rx->regs + SC_CTL) & 0xff00000f) != 0x54000000))
             ret = -EIO;
         if (!ret)
-            ret = scan_once(rx, &rx->scan, orig, written, trim);
+            ret = scan_once(rx, &rx->scan, stream, orig, written, trim);
         spi_bus_unlock(spi->controller);
     }
     kfree(data);
 put:
     put_device(target);
-release:
+    return ret;
+}
+
+static ssize_t scan_test_store(struct device *dev, struct device_attribute *attr,
+                               const char *buf, size_t len)
+{
+    struct iio_dev *indio = dev_to_iio_dev(dev);
+    struct ble_rx *rx = iio_priv(indio);
+    u32 orig, written;
+    int trim[3], ret, k;
+
+    if (sscanf(buf, "%u %u %d %d %d", &orig, &written,
+               &trim[0], &trim[1], &trim[2]) != 5 || orig > 0xffffff || written > 0xffffff)
+        return -EINVAL;
+    for (k = 0; k < 3; k++)
+        if (trim[k] < -524288 || trim[k] > 524288)
+            return -ERANGE;
+    ret = iio_device_claim_direct_mode(indio);
+    if (ret)
+        return ret;
+    ret = scan_locked(rx, NULL, orig, written, trim);
     iio_device_release_direct_mode(indio);
     return ret ? ret : len;
 }
 static DEVICE_ATTR_RW(scan_test);
+
+static int scan_worker(void *arg)
+{
+    struct iio_dev *indio = arg;
+    struct ble_rx *rx = iio_priv(indio);
+    struct scan_stream *live = &rx->live;
+    int ret = scan_locked(rx, indio, live->original, live->programmed, live->trim);
+
+    if (ret) {
+        WRITE_ONCE(rx->io_errors, rx->io_errors + 1);
+        if (live->result == -EINPROGRESS) {
+            live->result = ret;
+            complete(&live->started);
+        }
+    }
+    /* Retain the task until the IIO disable callback calls kthread_stop.
+     * On runtime failure wake any reader waiting for a complete block. */
+    while (!kthread_should_stop()) {
+        u8 beat[BTLE_SLOT_WORDS * 4] = {};
+
+        if (!live->result) {
+            beat[BTLE_SLOT_OFF_CH] = 37 + __ffs(live->mask);
+            iio_push_to_buffers(indio, beat);
+        }
+        msleep_interruptible(20);
+    }
+    return ret;
+}
+
+static int scan_stream_disable(struct iio_dev *indio)
+{
+    struct ble_rx *rx = iio_priv(indio);
+    int ret = kthread_stop(rx->thread);
+
+    rx->thread = NULL;
+    WRITE_ONCE(rx->live.mask, 0);
+    return ret;
+}
+
+static int scan_stream_enable(struct iio_dev *indio)
+{
+    struct ble_rx *rx = iio_priv(indio);
+    int ret;
+
+    init_completion(&rx->live.started);
+    rx->live.result = -EINPROGRESS;
+    rx->thread = kthread_run(scan_worker, indio, "ble-scan-rx");
+    if (IS_ERR(rx->thread)) {
+        ret = PTR_ERR(rx->thread);
+        rx->thread = NULL;
+        WRITE_ONCE(rx->live.mask, 0);
+        return ret;
+    }
+    ret = wait_for_completion_timeout(&rx->live.started, msecs_to_jiffies(1500)) ?
+        rx->live.result : -ETIMEDOUT;
+    if (ret)
+        scan_stream_disable(indio);
+    return ret;
+}
+
+/* One-shot setup for the next buffer. Writing a fixed channel cancels
+ * stale configuration if the previous client died before opening it. */
+static ssize_t scan_stream_store(struct device *dev, struct device_attribute *attr,
+                                 const char *buf, size_t len)
+{
+    struct iio_dev *indio = dev_to_iio_dev(dev);
+    struct ble_rx *rx = iio_priv(indio);
+    u32 orig, written, mask, ms;
+    int ret;
+
+    if (sysfs_streq(buf, "0")) {
+        mask = ms = orig = written = 0;
+    } else if (sscanf(buf, "%u %u %u %u", &mask, &ms, &orig, &written) != 4 ||
+               !mask || mask > 7 || !ms || ms > 1000 ||
+               orig > 0xffffff || written > 0xffffff) {
+        return -EINVAL;
+    }
+    ret = iio_device_claim_direct_mode(indio);
+    if (ret)
+        return ret;
+    rx->live.original = orig;
+    rx->live.programmed = written;
+    rx->live.cycles = ms * 100000;
+    WRITE_ONCE(rx->live.mask, mask);
+    iio_device_release_direct_mode(indio);
+    return len;
+}
+
+static ssize_t scan_stream_show(struct device *dev, struct device_attribute *attr,
+                                char *buf)
+{
+    struct ble_rx *rx = iio_priv(dev_to_iio_dev(dev));
+
+    return sysfs_emit(buf, "%u\n", READ_ONCE(rx->live.mask));
+}
+static DEVICE_ATTR_RW(scan_stream);
