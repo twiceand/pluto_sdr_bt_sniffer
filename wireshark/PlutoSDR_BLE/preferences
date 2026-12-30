@@ -1,0 +1,15 @@
+# PlutoSDR BLE: native Bluetooth dissectors plus the Pluto metadata postdissector.
+gui.column.format:
+    "No.", "%m",
+    "Time", "%t",
+    "CH", "%Cus:pluto_ble.channel:0:U",
+    "AdvA", "%Cus:btle.advertising_address:0:U",
+    "Device Name", "%Cus:btcommon.eir_ad.entry.device_name:0:U",
+    "PHY", "%Cus:pluto_ble.phy:0:U",
+    "Protocol", "%p",
+    "Len", "%Cus:btle.length:0:U",
+    "Gap (us)", "%Cus:pluto_ble.gap_us:0:U",
+    "Seq", "%Cus:pluto_ble.seq:0:U",
+    "Epoch", "%Cus:pluto_ble.epoch:0:U",
+    "CRC", "%Cus:pluto_ble.crc:0:U",
+    "Info", "%i"

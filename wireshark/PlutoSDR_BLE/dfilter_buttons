@@ -1,0 +1,8 @@
+"TRUE","CH37","pluto_ble.channel == 37","2402 MHz"
+"TRUE","CH38","pluto_ble.channel == 38","2426 MHz"
+"TRUE","CH39","pluto_ble.channel == 39","2480 MHz"
+"TRUE","ADV","btle.advertising_header.pdu_type in {0, 1, 2, 6}","Legacy advertisements"
+"TRUE","SCAN_RSP","btle.advertising_header.pdu_type == 4","Scan responses"
+"TRUE","CONNECT_IND","btle.advertising_header.pdu_type == 5","Connection requests"
+"TRUE","LL Ctrl","btle.control_opcode","Link Layer control"
+"TRUE","ATT","btatt","ATT frames"

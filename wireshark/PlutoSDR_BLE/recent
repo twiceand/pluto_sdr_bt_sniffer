@@ -1,0 +1,21 @@
+gui.toolbar_main_show: TRUE
+gui.filter_toolbar_show: TRUE
+gui.time_format: RELATIVE
+gui.time_precision: USEC
+gui.packet_list_colorize: TRUE
+gui.interface_toolbar_show:
+    "PlutoSDR BLE Sniffer"
+column.width:
+    %m, 58,
+    %t, 102,
+    "%Cus:pluto_ble.channel", 44,
+    "%Cus:btle.advertising_address", 164,
+    "%Cus:btcommon.eir_ad.entry.device_name", 155,
+    "%Cus:pluto_ble.phy", 66,
+    %p, 81,
+    "%Cus:btle.length", 42,
+    "%Cus:pluto_ble.gap_us", 98,
+    "%Cus:pluto_ble.seq", 75,
+    "%Cus:pluto_ble.epoch", 74,
+    "%Cus:pluto_ble.crc", 48,
+    %i, 560

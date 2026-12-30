@@ -6,7 +6,7 @@
 
 ## Wireshark：固定信道与自动扫描
 
-执行一次 `.\install_extcap.ps1` 后刷新 Wireshark 接口列表。已有本工程的启动脚本时不用重新安装。
+执行一次 `.\install_extcap.ps1`，重启 Wireshark 并选择配置描述文件 **PlutoSDR_BLE**。安装器同时部署 Extcap、[独立配置](wireshark/PlutoSDR_BLE) 和 [Lua 字段解析器](wireshark/pluto_ble.lua)。仅有旧启动脚本时也需更新一次，原有 nRF 和默认 Profile 不会被替换。
 
 - **PlutoSDR BLE Sniffer** 保留固定信道，默认 CH37。
 - **PlutoSDR BLE Auto Scan** 仅在本机发现带 `scan_stream_v2` 属性的 NANO 时出现。双击默认按 37 → 38 → 39 分时扫描，每个信道驻留 10 ms。齿轮可选三信道或任意两信道，驻留时间 1–1000 ms。两接口共用射频，不要同时启动。
@@ -19,6 +19,16 @@
 # 在没有其它捕获任务时，用本机 TShark 验证默认扫描、掩码 5 和切回固定信道。
 .\.venv\Scripts\python.exe -B scripts/check_scan_stream.py
 ~~~
+
+### 广播过滤与包列表
+
+在接口工具栏 **Device** 下拉框中按广播地址和 public/random 类型选择目标；默认 **All advertising devices**，点 **Clear** 清空列表并重新发现。选择只影响此后写入抓包文件的记录，不会删掉历史包。SCAN_RSP 可补充下拉列表中的名称；Device Name 列仅显示当前帧自己携带的名称。CONNECT_IND 按 AdvA 而不是 InitA 匹配。地址变化后需重新选择，不做 IRK 身份关联。
+
+实时输出使用 PCAPNG，保留标准 BLE RF 头和原始 LL 字节。命令行用 `-o example.pcapng` 保存扩展信息，经典 .pcap 不含逐包注释。点击包详情中的 PlutoSDR BLE Receiver 可看 16 MHz AA 时间戳、选相、频道轮次和采样时的累计丢弃数等。常用过滤器：`pluto_ble.channel == 38`、`pluto_ble.drops > 0`、`pluto_ble.gap_us < 151`。
+
+- Seq 是 FPGA 队列序号；Epoch 是信道配置轮次，不是连接事件号。设备过滤、CRC 错包和未导出的 SCAN_REQ 都可能造成可见序号不连续。
+- Gap 是上一个已输出包结束至本包开始的估算时间（µs），不是相邻包起点之差。例如 LE 1M、17 字节广播载荷占空 216 µs，若起点相差 365.625 µs，则 Gap 为 149.625 µs。
+- 未提供逐包天线功率，不把 dBFS 标为 dBm。旧数据没有的 FPGA 字段保持空白。
 
 ## CONNECT_IND 与连接后协议
 
