@@ -34,7 +34,8 @@ class UpgradeTests(TestCase):
     def test_wrong_fabric_blocks_unload(self, meta):
         board = self.board()
         with self.assertRaisesRegex(ValueError, "different PL"):
-            upgrade.upgrade(board, {"ram_sha256": "b" * 64}, b"new")
+            upgrade.upgrade(board, {"ram_sha256": "b" * 64}, b"new", Path("scan"))
+        meta.assert_called_once_with(Path("scan/driver-stream-v1/verified.json"))
         board.upload.assert_not_called()
         self.assertFalse(any("rmmod" in c.args[0] for c in board.run.call_args_list))
 
@@ -44,6 +45,6 @@ class UpgradeTests(TestCase):
         board = self.board()
         bind.side_effect = [RuntimeError("new module rejected"), None]
         with patch("builtins.print"), self.assertRaisesRegex(RuntimeError, "new module rejected"):
-            upgrade.upgrade(board, {"ram_sha256": "f" * 64, "module_sha256": "b" * 64}, b"new")
+            upgrade.upgrade(board, {"ram_sha256": "f" * 64, "module_sha256": "b" * 64}, b"new", Path("scan"))
         self.assertEqual(bind.call_count, 2)
         self.assertEqual(bind.call_args.args[1], "/tmp/ble-aaaaaaaaaaaa-ble_adv_rx.ko")

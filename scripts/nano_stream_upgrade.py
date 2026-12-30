@@ -4,10 +4,8 @@ import argparse
 
 from serial.tools.list_ports import comports
 
-import nano_spi_iq as check
 from nano_ram import Console, DEV, MANAGER, PLATFORM, RECEIVER, refresh_iiod
 from nano_verify import require, read_meta
-from fpga.scan.build_scan import OUT
 
 
 def bind(board, path):
@@ -17,14 +15,14 @@ def bind(board, path):
     refresh_iiod(board)
 
 
-def upgrade(board, info, driver):
+def upgrade(board, info, driver, output_dir):
     board.check_image()
     require(board.run(f"cat {MANAGER}/state") == "operating", "PL not running")
     variant = board.run(f"if test -f {DEV}/iio:device*/fixed_stream_v2; then echo fixed-v2; "
                         f"elif test -f {DEV}/iio:device*/scan_stream_v2; then echo stream-v2a; "
                         f"elif test -f {DEV}/iio:device*/scan_stream; then echo stream-v1; else echo bounded; fi")
     require(variant in ("fixed-v2", "stream-v2a", "stream-v1", "bounded"), "unknown module")
-    previous = read_meta(OUT / f"driver-{variant}/verified.json")
+    previous = read_meta(output_dir / f"driver-{variant}/verified.json")
     require(info["ram_sha256"] == previous["ram_sha256"], "different PL; use normal RAM loading")
     board.run(f"test ! -f {DEV}/iio:device*/scan_stream_id")
     old_hash = previous["module_sha256"]
@@ -55,6 +53,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port")
     args = parser.parse_args()
+    # Only the hardware workflow needs the separately restored BTLE build tools.
+    import nano_spi_iq as check
+    from fpga.scan.build_scan import OUT
+
     ports = [p.device for p in comports() if (p.vid, p.pid) == (0x0456, 0xb673)]
     require(args.port in ports if args.port else len(ports) == 1, "Select a unique Pluto console")
     check.OUT = OUT
@@ -63,4 +65,4 @@ if __name__ == "__main__":
     require(info == read_meta(OUT / "verified.json") and b"scan_stream_v2\0" in driver,
             "Verify the continuous scan module first")
     with Console(args.port or ports[0]) as board:
-        upgrade(board, info, driver)
+        upgrade(board, info, driver, OUT)

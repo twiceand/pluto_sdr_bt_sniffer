@@ -14,7 +14,9 @@
 | 实时连接跟踪 | 按 [HR Follow](fpga/link/README.md) 加载匹配的 FPGA 和驱动，启动抓包后再连接心率板。普通 Auto Scan 只接收广播信道。 |
 | 开发与验证 | [主机接收与协议统计](host/) · [构建与验收脚本](scripts/) · [回归测试](tests/) · [Wireshark 插件](wireshark/) |
 
-本仓库不包含实机抓包、构建目录、Python 虚拟环境、恢复后的 BTLE 工作树或可直接烧录的固件。文档中的本机实测路径用于定位实验记录，不能当作下载链接。
+主机回归：完成环境安装后运行 `.\.venv\Scripts\python.exe -B -m unittest discover -s tests`，无需板卡或 BTLE 源码。要验证 Wireshark 插件，需安装 TShark。
+
+本目录不包含实机抓包、构建目录、Python 虚拟环境、恢复后的 BTLE 工作树或可直接烧录的固件。文档中的本机实测路径用于定位实验记录，不能当作下载链接。
 
 [BLE Core 5.4 规范对照：协议层、版本、Profile、实测证据与缺口](docs/BLE_SPEC_COMPARISON.md)
 
