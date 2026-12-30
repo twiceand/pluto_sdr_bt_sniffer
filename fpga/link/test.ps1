@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 $bin = if ($env:VIVADO_BAT) { Split-Path $env:VIVADO_BAT } else { 'C:/AMDDesignTools/2026.1/Vivado/bin' }
 $work = New-Item "$PSScriptRoot/../../build/link-sim" -ItemType Directory -Force
 $files = @((Get-ChildItem "$PSScriptRoot/rtl/*.v").FullName)
+$files += "$PSScriptRoot/../scan/rtl/rx_lock.v"
 $tests = @(Get-ChildItem "$PSScriptRoot/tb/tb_$Name.sv")
 if (!$tests) { throw 'Missing testbench' }
 Push-Location $work.FullName
