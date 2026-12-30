@@ -71,13 +71,13 @@ def main():
         (out / "results.json").write_text(json.dumps(results, indent=2))
         if after["armed"] or after["fastlock"] or not after["tx_off"]:
             raise RuntimeError("PS radio control not restored")
-        if name != "fixed" and abs(after["lo"] - before["lo"]) > 10:
+        if abs(after["lo"] - before["lo"]) > 10:
             raise RuntimeError("RX LO changed after stop")
         results[name]["frames"] = inspect(path, channels)
         print(results[name]["frames"], flush=True)
         (out / "results.json").write_text(json.dumps(results, indent=2))
-        if any(after["counts"][k] for k in ("queue_drops", "fault", "iq_overflows")):
-            raise RuntimeError("Hardware capture fault")
+        if any(after["counts"][k] for k in ("queue_drops", "host_drops", "fault", "io_errors", "iq_overflows")):
+            raise RuntimeError("Capture fault or dropped IIO records")
     print("S5_CHANNELS_AND_HANDOFF_PASS", out)
 
 

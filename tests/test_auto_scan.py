@@ -3,7 +3,7 @@ from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import patch
 
-from host.pluto import ScanPlan, arm_scan, normalize, scan_available, SLOT
+from host.pluto import SessionBoundary, ScanPlan, arm_scan, normalize, scan_available, SLOT
 from host.records import RECORD, Record
 
 
@@ -48,7 +48,7 @@ class AutoScanTests(unittest.TestCase):
         class Ctl:
             @property
             def value(self):
-                return events[-1].split()[0]
+                return events[-1].split()[0] if events else "0"
 
             @value.setter
             def value(self, v):
@@ -66,9 +66,31 @@ class AutoScanTests(unittest.TestCase):
         with self.assertRaises(OSError), arm_scan(Phy(), NS(attrs={"scan_stream_v2": Ctl()}), ScanPlan(6, 25)):
             raise OSError("failed to open")
         self.assertEqual(events, ["6 25", "0"])
+        with arm_scan(Phy(), NS(attrs={"scan_stream_v2": Ctl()}), 38):
+            self.assertEqual(events[-1], "2 0")
+        self.assertEqual(events[-1], "0")
 
     def test_only_board_managed_streaming_is_advertised(self):
         for attr, expected in (("scan_test", False), ("scan_stream", False), ("scan_stream_v2", True)):
             ctx = NS(find_device=lambda name: NS(attrs={attr: None}))
             with patch("host.pluto.iio_context", return_value=(None, ctx)):
                 self.assertEqual(scan_available(), expected)
+
+    def test_stale_usb_tail_only_ignored_before_matching_boundary(self):
+        boundary = SessionBoundary(0xffffffff)
+        def marker(seq):
+            return SLOT.pack(seq, 37, 0, 0, 0, 0, 0, b"S5RX")
+        wrong = sample(38, 20, 16, 7)
+        self.assertFalse(boundary.accept(wrong))
+        self.assertFalse(boundary.accept(marker(0xffffffff)))
+        self.assertFalse(boundary.accept(marker(1)))
+        self.assertTrue(boundary.accept(wrong))
+        with self.assertRaises(ValueError):
+            normalize(wrong, ScanPlan(5, 20))
+
+    def test_missing_start_marker_fails_closed(self):
+        boundary = SessionBoundary(21)
+        for _ in range(512):
+            self.assertFalse(boundary.accept(sample(37, 20, 16, 7)))
+        with self.assertRaisesRegex(RuntimeError, "missing"):
+            boundary.accept(sample(37, 21, 32, 8))

@@ -4,6 +4,7 @@
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+import errno
 import os
 from struct import Struct
 import sys
@@ -116,12 +117,31 @@ def tune(phy, rx, channel):
                 print(f"Warning: restoring RX setting failed: {exc}", file=sys.stderr)
 
 
-def _stream(buf, rx, channel, duration_s=None):
+class SessionBoundary:
+    """Ignore only pre-marker USB data; never mask errors after session start."""
+
+    def __init__(self, previous):
+        self.expected = ((previous + 1) & 0xffffffff) or 1
+        self.remaining = 512  # one kernel buffer budget: 128 x four slots
+
+    def accept(self, raw):
+        if self.expected is None:
+            return True
+        if raw[6] == 0 and raw[20:24] == b"S5RX" and int.from_bytes(raw[:4], "little") == self.expected:
+            self.expected = None
+        elif self.remaining:
+            self.remaining -= 1
+        else:
+            raise RuntimeError("missing FPGA scan session marker")
+        return False
+
+
+def _stream(buf, rx, channel, duration_s=None, boundary=None):
     # pylibiio 0.26 closes a buffer on its last reference. An exception in
     # refill() or in a health check can retain it via traceback frame locals,
     # keeping the device busy while tune() restores the previous channel.
     try:
-        yield from _read_slots(buf, rx, channel, duration_s)
+        yield from _read_slots(buf, rx, channel, duration_s, boundary)
     except (Exception, KeyboardInterrupt) as exc:
         traceback.clear_frames(exc.__traceback__)
         raise
@@ -129,7 +149,7 @@ def _stream(buf, rx, channel, duration_s=None):
         del buf
 
 
-def _read_slots(buf, rx, channel, duration_s):
+def _read_slots(buf, rx, channel, duration_s, boundary=None):
     last_check = 0.
     drops = 0
     deadline = None if duration_s is None else time.monotonic() + duration_s
@@ -148,14 +168,18 @@ def _read_slots(buf, rx, channel, duration_s):
                 raise RuntimeError(f"unreliable FPGA receiver: {values}")
             drops = (values["queue_drops"] + values["host_drops"]) & 0xFFFFFFFF
         for offset in range(0, len(block), SLOT.size):
-            yield normalize(block[offset:offset + SLOT.size], channel, drops)
+            raw = block[offset:offset + SLOT.size]
+            if boundary is None or boundary.accept(raw):
+                yield normalize(raw, channel, drops)
         if done:
+            if boundary is not None and boundary.expected is not None:
+                raise RuntimeError("no marker before scan deadline")
             return
 
 
 def iio_context(uri=None):
     native = Path(sys.prefix) / "iio" / "Windows-VS-2019-x64"
-    if sys.platform == "win32" and native.is_dir():
+    if sys.platform == "win32" and native.is_dir() and str(native) not in os.environ["PATH"].split(os.pathsep):
         os.environ["PATH"] = str(native) + os.pathsep + os.environ["PATH"]
     import iio
 
@@ -184,15 +208,39 @@ def arm_scan(phy, rx, plan):
     ctl = rx.attrs["scan_stream_v2"]
     # The board snapshots the original LO and profiles, prepares slot 2,
     # and restores them when the IIO buffer closes, even on extcap termination.
+    # A terminated extcap can leave iiod closing the previous USB stream.
+    # Wait for its release, never override a different active session.
+    deadline = time.monotonic() + 4
+    while int(ctl.value) != 0:
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Another RX stream is active")
+        time.sleep(0.05)
     if phy.reg_read(0x25a) != 0:
         raise RuntimeError("RX Fast Lock already active; stop other RX clients first")
+    armed = False
     try:
-        ctl.value = f"{plan.mask} {plan.dwell_ms}"
-        if int(ctl.value) != plan.mask:
+        if isinstance(plan, ScanPlan):
+            mask, ms = plan.mask, plan.dwell_ms
+        else:
+            # A single bit and zero dwell select true fixed RX, no recalls.
+            mask, ms = 1 << (plan - 37), 0
+        ctl.value = f"{mask} {ms}"
+        armed = True
+        if int(ctl.value) != mask:
             raise RuntimeError("driver did not arm the requested scan mask")
         yield
     finally:
-        ctl.value = "0"
+        if armed:
+            # iiod can acknowledge USB close a few ms before predisable exits.
+            deadline = time.monotonic() + 2
+            while int(ctl.value) == mask:
+                try:
+                    ctl.value = "0"
+                    break
+                except OSError as exc:
+                    if exc.errno != errno.EBUSY or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.02)
 
 
 @contextmanager
@@ -218,11 +266,19 @@ def pluto_records(uri, channel, *, duration_s=None, scan_mask=7, dwell_ms=10):
     try:
         if rx.sample_size != SLOT.size:
             raise RuntimeError(f"expected one 64-byte slot, got {rx.sample_size} bytes")
-        config = arm_scan if isinstance(channel, ScanPlan) else tune
+        managed = isinstance(channel, ScanPlan) or "fixed_stream_v2" in rx.attrs
+        config = arm_scan if managed else tune
+        if managed and "scan_stream_v2" in rx.attrs:
+            # Keep USB blocks small for latency, but provide kernel headroom
+            # for a reader which stops abruptly at the end of a Windows capture.
+            rx.set_kernel_buffers_count(128)
+            ctx.set_timeout(1500)
         with config(phy, rx, channel):
             # Idle heartbeat every 100 ms bounds wait for a block. No raw IQ transfer.
+            marker = rx.attrs.get("scan_stream_id") if managed else None
+            boundary = SessionBoundary(int(marker.value)) if marker is not None else None
             buf = iio.Buffer(rx, 4, False)
-            stream = _stream(buf, rx, channel, duration_s)
+            stream = _stream(buf, rx, channel, duration_s, boundary)
             try:
                 yield stream
             finally:
