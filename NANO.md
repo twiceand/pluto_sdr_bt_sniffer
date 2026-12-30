@@ -4,6 +4,11 @@
 
 本项目当前连接的是 [PlutoSDR NANO](https://hamparts.shop/plutosdr-nano.html)，采用 XC7Z010-CLG400 和 AD9363。标准 ADALM-PLUTO 的 CLG225 固件与这块板引脚不同。操作范围限定为临时加载 PL 和接收测试，保留设备的 Flash、U-Boot 和启动环境。不要向 Pluto 的 USB 存储盘复制镜像。
 
+## 2026-12-30 · CONNECT_IND 与分层解析回归
+
+- [模拟 IQ 回放结果](build/sim-connect-20261230-202626-448916.pcap)：固定回归 6/6、扫描 4/4。CH38 输入含 +175 kHz 频偏，经 CFO 补偿、解调、去白化、CRC 和包队列，主机复算通过。TShark 将第 2 帧解析为 CONNECT_IND，连接 AA 0xd7b9d423，CRCInit 0xda27d3，间隔 30 ms，信道图 ffffffff1f，Hop 11。没有向空口发送数据。
+- [自有心率板 V13 历史抓包](../tests/auto_wireshark/results/20261229-023019-807068/001/hr.pcapng)：原生 TShark 解析出 1 个连接请求、10,873 帧数据信道 LL 包（含 42 帧控制包）、253 帧 ATT，其中 235 帧为通知。按帧计数，不代表去重后的业务消息。SMP 无样本。该文件来自 nRF，不是本次 SDR 空口实测。
+
 ## 2026-12-30 20:05 · S5 Wireshark 三信道实时包流
 
 FPGA 保持 b916533c…，RAM 模块 78ab5a8a…；不改 Flash。使用已安装的 Extcap 和 [TShark 验收程序](scripts/check_scan_stream.py)，两轮均按默认自动扫描（10 ms）→ 掩码 5（20 ms）→ 固定 CH37 顺序进行。下表为文件中的有效帧，链接仅在本机可用。Wireshark RF 频率索引 0/12/39 对应 BLE 逻辑信道 37/38/39。
@@ -72,7 +77,7 @@ FPGA 保持 b916533c…，RAM 模块 78ab5a8a…；不改 Flash。使用已安�
 
 此前的 [5 秒分信道测试](build/nano-air-20261229-130015/results.json) 记录了 1,038 帧及 33 个请求，FPGA 多计 3 帧，分别为 CH37 的 1 帧及 CH39 的 2 帧。驱动在缓冲区关闭时才停止接收，可能有尾帧没进入最后一个 USB 块。现有证据无法确定这 3 帧的去向。更早另有一次短测在启动时报告 IQ 溢出，已中止。已修复异常时 Python 缓冲区释放晚于恢复 RX 参数的问题。
 
-Wireshark 的 `btle_rf.channel` 为物理频率索引 0、12、39。时间按每段第一个有效记录的主机接收时间和 FPGA 计数估算，未与外部时钟同步。PCAP 不包含 CRC 错误帧、SCAN_REQ 或 CONNECT_IND。
+Wireshark 的 `btle_rf.channel` 为物理频率索引 0、12、39。时间按每段第一个有效记录的主机接收时间和 FPGA 计数估算，未与外部时钟同步。该历史 PCAP 不包含 CRC 错误帧、SCAN_REQ 或 CONNECT_IND；后续版本已保留 CONNECT_IND。
 
 ## 初始故障
 

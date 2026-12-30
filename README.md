@@ -11,7 +11,7 @@
 - **PlutoSDR BLE Sniffer** 保留固定信道，默认 CH37。
 - **PlutoSDR BLE Auto Scan** 仅在本机发现带 `scan_stream_v2` 属性的 NANO 时出现。双击默认按 37 → 38 → 39 分时扫描，每个信道驻留 10 ms。齿轮可选三信道或任意两信道，驻留时间 1–1000 ms。两接口共用射频，不要同时启动。
 
-使用[扫描版构建与加载流程](fpga/scan/README.md)。原始 B3、R3、只带 `scan_test` 的计数驱动和第一版 `scan_stream` 均不会开放自动扫描。不要用 USBPcap 代替此接口。输出包含经主机复核 CRC 的广播和扫描响应，不保存 SCAN_REQ 和 CONNECT_IND。Wireshark 的 btle_rf.channel 0、12、39 分别对应 CH37、38、39。
+使用[扫描版构建与加载流程](fpga/scan/README.md)。原始 B3、R3、只带 `scan_test` 的计数驱动和第一版 `scan_stream` 均不会开放自动扫描。不要用 USBPcap 代替此接口。输出包含 CRC 复核通过的广播、扫描响应和 CONNECT_IND，仍过滤 SCAN_REQ。Wireshark 的 btle_rf.channel 0、12、39 分别对应 CH37、38、39。
 
 ~~~powershell
 # 三信道限时采集；低三位依次控制 37、38、39，掩码 5 仅启用 37、39。
@@ -19,6 +19,27 @@
 # 在没有其它捕获任务时，用本机 TShark 验证默认扫描、掩码 5 和切回固定信道。
 .\.venv\Scripts\python.exe -B scripts/check_scan_stream.py
 ~~~
+
+## CONNECT_IND 与连接后协议
+
+固定信道、自动扫描和记录回放共用 [capture.py](host/capture.py)。主广播信道上的 CONNECT_IND（PDU 类型 5，载荷 34 字节）通过长度和 CRC 检查后原样写入 PCAP。请求本身仍使用广播 AA 0x8E89BED6，LLData 中的 AA 和 CRCInit 属于后续连接。看到请求不代表连接已建立。升级主机脚本后重新开始捕获即可，无需重刷板卡；旧文件中已过滤的帧无法恢复。
+
+| 位置 | 负责内容 | 当前边界 |
+|---|---|---|
+| FPGA 接收核 | 同步、去白化、CRC、时间戳、接收完整 LL PDU | 已接收 CONNECT_IND。现有扫描顶层固定广播 AA/CRCInit，只在 CH37–39 扫描 |
+| 后续板端连接跟踪 | 在有效请求后锁存 AA、CRCInit、窗口、间隔、信道图、Hop 和 ChSel；按连接事件定时切频，跟进 LL 更新的生效时刻 | 待实现。实时调度放 PL，ARM 管理连接状态及策略；不能等 USB 往返后再追首个事件 |
+| ARM / IIO 与 PC 封装 | 上传原始 PDU、逻辑信道、AA、PHY、方向（可确定时）、事件号和时间戳 | 当前 64 字节槽仅有 42 字节 PDU 空间；完整数据 PDU 需要新版本记录或分片，PCAP 不能再写死广播 AA |
+| Wireshark / TShark | LL 控制解码、L2CAP 分片重组、ATT 和 SMP 解析；根据服务发现信息解释 GATT | 只解析实际捕获且可解码的帧，不从建连请求推造连接数据 |
+
+Wireshark 显示过滤器：`btle.advertising_header.pdu_type == 5`（请求）、`btle.data_header.llid`（数据物理信道）、`btle.control_opcode`（LL 控制）、`btl2cap`、`btatt`、`btatt.opcode == 0x1b`（通知）、`btsmp`。ATT 是 L2CAP 上的协议，不是 LL 控制包；GATT 是基于 ATT 的服务模型。
+
+使用已安装的 TShark 查看已有 PCAP/PCAPNG 的协议统计（不输出 ATT 值）：
+
+~~~powershell
+.\.venv\Scripts\python.exe -B -m host.protocols .\capture.pcapng
+~~~
+
+接收链回归：按[扫描工程说明](fpga/scan/README.md)运行 test_receiver.ps1 后，再运行 `.\.venv\Scripts\python.exe -B scripts/check_connect.py`。用 CH38 合成 IQ 通过真实接收 RTL 和 XPM FIFO，核对四个 AXI 槽中第二帧的 CONNECT_IND、连接 AA、CRCInit、间隔、信道图与 Hop。既有 nRF 心率板记录的上层解析是另一项验证，不是 Pluto 已经跟踪连接的证明。
 
 ## 在这台 NANO 上接收
 
