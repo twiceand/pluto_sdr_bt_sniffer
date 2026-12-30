@@ -54,7 +54,7 @@ def main(argv=None):
         print(f"interface {{value={INTERFACE}}}{{display=PlutoSDR BLE Sniffer}}")
         scan, link = scan_modes()
         if scan:
-            print(f"interface {{value={AUTO}}}{{display=PlutoSDR BLE Auto Scan}}")
+            print(f"interface {{value={AUTO}}}{{display=PlutoSDR BLE Auto Scan (advertising only)}}")
             if link:
                 print(f"interface {{value={FOLLOW}}}{{display=PlutoSDR BLE HR Follow}}")
         advertise_controls()

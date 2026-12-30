@@ -4,6 +4,15 @@
 
 本项目当前连接的是 [PlutoSDR NANO](https://hamparts.shop/plutosdr-nano.html)，采用 XC7Z010-CLG400 和 AD9363。标准 ADALM-PLUTO 的 CLG225 固件与这块板引脚不同。操作范围限定为临时加载 PL 和接收测试，保留设备的 Flash、U-Boot 和启动环境。不要向 Pluto 的 USB 存储盘复制镜像。
 
+## 2026-12-31 · HR Follow 实机验收
+
+已加载[连接版 PL 与配套模块](fpga/link/README.md)，仅 RAM。冷启动后曾读到 30.72 MSPS，超过接收核设计速率并出现 IQ 溢出。受管接口现在在空闲、TX LO 关闭、Fast Lock 未激活时，先设置并读回 8 MSPS、2 MHz 和 fast_attack，再允许驱动校准和启动。退出保留这些接收参数，驱动恢复原 RX LO 和档位。
+
+通过已安装的 **PlutoSDR BLE HR Follow** 接口运行 [TShark 实测](scripts/check_hr_follow.py) 62 秒，[手机重连记录](../tests/phone_nrf/results/20261231-022051-285883.jsonl) 7 次成功，[空口文件](build/hr-link-1798654847388006800.pcapng) 3,470 帧。单射频分时扫描收到其中 3 次目标 CONNECT_IND，3 次都捕获到 LL 和 ATT，各自覆盖 37 个数据信道，均有 1M 和 2M。没有收到请求的 4 次不计为已跟踪。
+
+- 第 180 帧 CH38 建连，第 181 帧 CH19 事件 0，第 189 帧 CH27 事件 1，第 191 帧 CH7 事件 2。第 195 帧为 ATT 请求，213 帧为 CH6 上的 ATT 通知。
+- 共 749 帧数据信道 LL（含 31 帧控制），34 帧 CID 0x0004 上的 ATT（含 16 帧通知），数据畸形帧 0。[验收日志](build/hr-proof-20261231-022043.txt) 结果 LIVE_HR_FOLLOW_PASS。停止后 armed、Fast Lock、host_drops、queue_drops、iq_overflows、io_errors 和 fault 均为 0，TX LO 保持关闭；接收端另计 801 个坏 CRC，未写入文件。以上不是空口无丢包证明。
+
 ## 2026-12-30 · CONNECT_IND 与分层解析回归
 
 - [模拟 IQ 回放结果](build/sim-connect-20261230-202626-448916.pcap)：固定回归 6/6、扫描 4/4。CH38 输入含 +175 kHz 频偏，经 CFO 补偿、解调、去白化、CRC 和包队列，主机复算通过。TShark 将第 2 帧解析为 CONNECT_IND，连接 AA 0xd7b9d423，CRCInit 0xda27d3，间隔 30 ms，信道图 ffffffff1f，Hop 11。没有向空口发送数据。
@@ -150,4 +159,4 @@ python -B scripts/check_live.py --seconds 10
 
 完成 setup.ps1 后，在本目录运行一次 `.\install_extcap.ps1`。它将启动脚本写入当前用户的 Wireshark extcap 目录，移动工程后需重装。刷新接口列表（F5）或重启 Wireshark，双击 **PlutoSDR BLE Sniffer**。默认 CH37，点击齿轮可选 CH38 或 CH39；每次只收一个信道。使用 Wireshark 停止按钮结束接收。
 
-接口常驻列表，不代表设备已就绪。启动时自动选择 USB IIO 设备，需已加载 ble-adv-rx（断电后见上方临时加载步骤），不要同时运行其他接收程序。仅输出 CRC 正确的广播与扫描响应，不包含连接跟踪。卸载时仅移除 %APPDATA%\Wireshark\extcap\pluto_ble.bat。
+固定接口常驻列表，不代表设备已就绪。启动时自动选择 USB IIO 设备，需已加载 ble-adv-rx，不要同时运行其他接收程序。固定接口和 Auto Scan 只接收广播信道，看到 CONNECT_IND 也不会切入数据信道。要跟踪心率板，请按[连接版 RAM 加载步骤](fpga/link/README.md)操作并选择 **PlutoSDR BLE HR Follow**，然后重连。卸载时仅移除 %APPDATA%\Wireshark\extcap\pluto_ble.bat。

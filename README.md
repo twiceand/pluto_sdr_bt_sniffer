@@ -4,12 +4,13 @@
 
 > **PlutoSDR NANO 用户请先看 [NANO 实机记录](NANO.md)。** NANO 使用 XC7Z010-CLG400。下方标准 Pluto 方案及 `build/pluto-iio/pluto.frm` 使用 CLG225，引脚分配不同，禁止给 NANO 加载。连接时显示的 Rev.B 来自固件，无法据此选择 FPGA 镜像。
 
-## Wireshark：固定信道与自动扫描
+## Wireshark：固定信道、自动扫描与心率板连接跟踪
 
 执行一次 `.\install_extcap.ps1`，重启 Wireshark 并选择配置描述文件 **PlutoSDR_BLE**。安装器同时部署 Extcap、[独立配置](wireshark/PlutoSDR_BLE) 和 [Lua 字段解析器](wireshark/pluto_ble.lua)。仅有旧启动脚本时也需更新一次，原有 nRF 和默认 Profile 不会被替换。
 
 - **PlutoSDR BLE Sniffer** 保留固定信道，默认 CH37。
-- **PlutoSDR BLE Auto Scan** 仅在本机发现带 `scan_stream_v2` 属性的 NANO 时出现。双击默认按 37 → 38 → 39 分时扫描，每个信道驻留 10 ms。齿轮可选三信道或任意两信道，驻留时间 1–1000 ms。两接口共用射频，不要同时启动。
+- **PlutoSDR BLE Auto Scan (advertising only)** 仅在本机发现带 `scan_stream_v2` 属性的 NANO 时出现。双击默认按 37 → 38 → 39 分时扫描，每个信道驻留 10 ms。齿轮可选三信道或任意两信道，驻留时间 1–1000 ms。即使看到 CONNECT_IND 也不跟入连接。
+- **PlutoSDR BLE HR Follow** 需要[连接版 PL 和驱动](fpga/link/README.md)。先启动抓包，再用手机重连实验心率板。收到该板有效的 CONNECT_IND 后，FPGA 自动跟踪 CH0–36。可用 `btle.advertising_header.pdu_type == 5 || btle.data_header.llid` 显示建连与数据；仅按 AdvA 做显示过滤会隐藏数据包。三个接口共用射频，不要同时启动。
 
 使用[扫描版构建与加载流程](fpga/scan/README.md)。原始 B3、R3、只带 `scan_test` 的计数驱动和第一版 `scan_stream` 均不会开放自动扫描。不要用 USBPcap 代替此接口。输出包含 CRC 复核通过的广播、扫描响应和 CONNECT_IND，仍过滤 SCAN_REQ。Wireshark 的 btle_rf.channel 0、12、39 分别对应 CH37、38、39。
 

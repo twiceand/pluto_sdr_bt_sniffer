@@ -51,6 +51,8 @@ wsl.exe -d Ubuntu --exec bash scripts/build_nano_ram_driver.sh --link
 
 ## 验证证据
 
+- [NANO 空口实测](../../NANO.md)：已安装的 HR Follow 接口在 62 秒内捕获 3 个目标 CONNECT_IND，全部跟到 LL、L2CAP 和 ATT（共 16 帧通知）。[实测文件](../../build/hr-link-1798654847388006800.pcapng) 从第 180 帧查看，显示过滤器 `btle.advertising_header.pdu_type == 5 || btle.control_opcode || btatt`。如果只用 `btle.advertising_address` 过滤，数据信道帧没有该字段，会被隐藏。
+
 - XSim：1,596 组选频输入；窗口、计数回绕、map、连接参数、PHY 更新、加密回退以及动态档加载。另用 nRF 实验室历史数据对照参考算法：同一 AA 的 9,083 条记录、1,513 个事件覆盖 37 个信道，选频不符为 0；按该连接的 CRCInit 对 9,083 条记录逐帧复算 CRC，转换 nRF RXCRC 位序后全部一致。此为对照，不是 SDR 实测。
 - [主场景仿真 PCAPNG](../../build/sim-link-20261231-014308-923114.pcapng)：真实 RTL、XPM FIFO、AXI 数据槽，射频与 USB 用模型替代。CH38 建连 → CH15 事件 0 → CH26 事件 1 → CH36 事件 2，切换 2M 并终止回扫。12 槽重组为 6 帧，TShark 识别 3 个 LL Control、2 个 CID 4 上的 ATT 通知，0 个畸形帧。
 - [边界仿真](../../build/sim-edge-20261231-014832-349619.pcapng)：CSA1 稀疏图、重复 CH0、空 PDU、1M 和 2M 长包；18 槽重组为 6 帧。255 字节载荷用于验证槽容量边界，不代表对端已协商该数据长度。硬件验证必须以带真实广播和数据的 LIVE_HR_FOLLOW_PASS 为准，FILE_LAYERS_PASS 不算。
