@@ -63,3 +63,13 @@ wsl.exe -d Ubuntu --exec bash scripts/build_nano_ram_driver.sh --scan
 新镜像和模块只在 build/nano-scan。原 R3 仍可运行 PS 参考测试：关闭 Wireshark 抓包后执行 `python -B -m host.fastlock`。参考测试会临时使用 RX 档 0–2，保存并恢复其内容；不证明扫描版 PL 已跳频。
 
 只有加载验证通过、板卡断电重连回到隔离内核登录提示后才运行 [run.ps1](run.ps1)。该脚本在本机请求串口密码，加载到 RAM，先测原始 IQ 再运行 [90 窗口验收](../../host/scan_test.py)。驱动在内核线程上下文锁住 SPI 总线，采集计数而不保留报文内容。若已加载新版，仅执行 `python -B -m host.scan_test`。这是有限次验收，不是 Wireshark Auto Scan 接口；窗口数和真实切换耗时需分别测量。
+
+### 反复启停与计数对账
+
+已加载扫描镜像及修订驱动时，关闭其他 IIO 客户端，从 pluto_sdr 根目录运行：
+
+~~~powershell
+.\.venv\Scripts\python.exe -B -m host.scan_test --runs 112
+~~~
+
+每轮独立准备并恢复 RX，默认开门 90 次，112 轮共 10,080 次。逐轮写入 build/scan-repeat-*.jsonl，仅记录统计，不保存报文。核对各信道好帧之和等于 FPGA 好帧，记录数等于好帧加坏帧；溢出、连续性异常、对账差异或任一信道没有好帧都会停止测试并保留已写的记录。若某信道没有广播源，缺帧不一定意味着跳频失败。累计窗口数不等于单次连续运行时长，也不能代替 ILA 切频时延测量。

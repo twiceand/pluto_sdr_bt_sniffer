@@ -53,13 +53,53 @@ def scan(api, ctx, trim_hz):
     return result
 
 
+def reconcile(row):
+    if row["fpga_good"] != sum(row["good"]):
+        raise RuntimeError(f"channel CRC-good counts disagree with FPGA: {row}")
+    if row["records"] != row["fpga_good"] + row["fpga_bad"]:
+        raise RuntimeError(f"unaccounted FPGA records: {row}")
+
+
+def repeat_scans(api, ctx, trim_hz, runs, path):
+    """Exercise complete start/stop cycles, not a single continuous dwell train."""
+    rx = ctx.find_device("ble-adv-rx")
+    totals = dict(runs=0, hops=0, records=0, good=[0, 0, 0], fpga_bad=0)
+    with path.open("x", encoding="utf-8") as log:
+        for index in range(1, runs + 1):
+            try:
+                row = scan(api, ctx, trim_hz)
+                row.update(run=index, fpga_good=int(rx.attrs["rx_good"].value),
+                           fpga_bad=int(rx.attrs["rx_bad"].value))
+            except (RuntimeError, ValueError, OSError) as exc:
+                print(json.dumps(dict(run=index, error=str(exc))), file=log, flush=True)
+                raise
+            print(json.dumps(row), file=log, flush=True)
+            reconcile(row)
+            if not all(row["good"]):
+                raise RuntimeError(f"missing channel coverage in run {index}: {path}")
+            totals["runs"] += 1
+            for key in ("hops", "records", "fpga_bad"):
+                totals[key] += row[key]
+            for k, good in enumerate(row["good"]):
+                totals["good"][k] += good
+    return totals
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--trim-hz", nargs=3, type=int, default=[0, 0, 0])
+    parser.add_argument("--runs", type=int, default=1, help="independent 90-window scans")
     args = parser.parse_args()
+    if args.runs < 1:
+        parser.error("--runs must be positive")
     api = host()
     ctx = api.Context(choose_usb(api.scan_contexts()))
     ctx.set_timeout(6000)
+    if args.runs > 1:
+        path = Path("build") / f"scan-repeat-{time.time_ns()}.jsonl"
+        print("Logging scan counters:", path, flush=True)
+        print("PL_REPEAT_PASS", repeat_scans(api, ctx, args.trim_hz, args.runs, path))
+        raise SystemExit(0)
     result = scan(api, ctx, args.trim_hz)
     path = Path("build") / f"pl-scan-{time.time_ns()}.json"
     path.write_text(json.dumps(result, indent=2) + "\n")
