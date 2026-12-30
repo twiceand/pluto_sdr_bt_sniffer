@@ -8,7 +8,7 @@ from ble_pcap import PcapWriter
 from .capture import Stats, binary_records, capture
 from .records import CHANNELS
 from .toolbar import advertise_controls, toolbar
-from .pluto import pluto_records, scan_available
+from .pluto import pluto_records, scan_modes
 
 INTERFACE = "pluto_ble"
 AUTO = "pluto_ble_scan"
@@ -52,9 +52,10 @@ def main(argv=None):
     if args.extcap_interfaces:
         print("extcap {version=1.0}{display=PlutoSDR BLE Sniffer}{control=1}")
         print(f"interface {{value={INTERFACE}}}{{display=PlutoSDR BLE Sniffer}}")
-        if scan_available():
+        scan, link = scan_modes()
+        if scan:
             print(f"interface {{value={AUTO}}}{{display=PlutoSDR BLE Auto Scan}}")
-            if scan_available(follow=True):
+            if link:
                 print(f"interface {{value={FOLLOW}}}{{display=PlutoSDR BLE HR Follow}}")
         advertise_controls()
     elif not args.extcap_interface:

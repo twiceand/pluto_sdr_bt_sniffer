@@ -13,7 +13,7 @@ class ExtcapTests(unittest.TestCase):
             self.assertEqual(main([option, "--extcap-interface=pluto_ble"]), 0)
         return output.getvalue()
 
-    @patch("host.extcap.scan_available", return_value=False)
+    @patch("host.extcap.scan_modes", return_value=(False, False))
     def test_discovery(self, available):
         with redirect_stdout(io.StringIO()) as output:
             self.assertEqual(main(["--extcap-interfaces", "--extcap-version=4.2"]), 0)
@@ -29,7 +29,7 @@ class ExtcapTests(unittest.TestCase):
             self.assertIn(f"{{value={ch}}}", config)
         self.assertIn("CH37 (2402 MHz)}{default=true}", config)
 
-    @patch("host.extcap.scan_available", return_value=True)
+    @patch("host.extcap.scan_modes", return_value=(True, True))
     def test_scan_discovery_and_config(self, available):
         with redirect_stdout(io.StringIO()) as output:
             main(["--extcap-interfaces"])
@@ -42,7 +42,7 @@ class ExtcapTests(unittest.TestCase):
         self.assertIn("{range=1,1000}{default=10}", text)
         self.assertIn("{number=256}", text)
         self.assertIn("interface {value=pluto_ble_hr}", text)
-        available.assert_called_with(follow=True)
+        available.assert_called_once_with()
 
     @patch("host.extcap.PcapWriter")
     @patch("host.extcap.pluto_records")

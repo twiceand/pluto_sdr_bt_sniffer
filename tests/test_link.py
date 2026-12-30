@@ -4,13 +4,14 @@ from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import patch
 
 from ble_pcap import PcapWriter
 from host.extcap import main
 from host.link import LinkDecoder, ADVERTISER
-from host.pluto import SLOT
+from host.pluto import SLOT, ScanPlan, _read_slots
 from host.records import crc24
 from host.toolbar import DeviceList, DEVICE, SET
 
@@ -98,9 +99,29 @@ class LinkTests(unittest.TestCase):
         self.assertEqual(raw[8:10], bytes.fromhex("914d"))
         self.assertEqual(raw[14:], NOTIFY)
 
-    @patch("host.extcap.scan_available", side_effect=[True,False])
+    @patch("host.extcap.scan_modes", return_value=(True,False))
     def test_scan_image_does_not_offer_follow(self, available):
         with redirect_stdout(io.StringIO()) as output:
             main(["--extcap-interfaces"])
         self.assertIn("pluto_ble_scan", output.getvalue())
         self.assertNotIn("pluto_ble_hr", output.getvalue())
+
+    def test_deadline_finishes_only_current_pdu(self):
+        attrs = {k: NS(value="0") for k in ("queue_drops", "host_drops", "iq_overflows",
+                                          "fault", "io_errors")}
+        msg = bytes([2, 40]) + bytes(range(40))
+        data = msg + crc24(msg, 0xda27d3)
+        req = SLOT.pack(0, 38, 3, len(REQ), 0, 1, 1, REQ)
+        first = SLOT.pack(1, 15, 0x9b, 42, 0, 100, 2<<16, data[:42])
+        tail = SLOT.pack(2, 15, 0x93, 3, 8, 100, 2<<16, data[42:])
+        extra = SLOT.pack(3, 15, 0xa3, len(NOTIFY), 0, 200, 2<<16, NOTIFY)
+        heartbeat = SLOT.pack(0, 37, 0, 0, 0, 0, 0, b"")
+        for last, times in [(tail + extra, [1, 2.1, 2.2]), (heartbeat, [1, 2.1, 3.2])]:
+            buf = NS(refill=lambda: None, read=iter([req + first, last]).__next__)
+            with patch("host.pluto.time.monotonic", side_effect=times):
+                records = _read_slots(buf, NS(attrs=attrs), ScanPlan(follow=True), 1)
+                if last == heartbeat:
+                    with self.assertRaisesRegex(ValueError, "incomplete"):
+                        list(records)
+                else:
+                    self.assertEqual([r.packet for r in records], [REQ, data])

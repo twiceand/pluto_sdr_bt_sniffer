@@ -153,6 +153,7 @@ def _stream(buf, rx, channel, duration_s=None, boundary=None, metadata=False):
 
 
 def _read_slots(buf, rx, channel, duration_s, boundary=None, metadata=False):
+    finishing = False
     link = None
     if isinstance(channel, ScanPlan) and channel.follow:
         from .link import LinkDecoder
@@ -181,6 +182,8 @@ def _read_slots(buf, rx, channel, duration_s, boundary=None, metadata=False):
                     record = link.feed(raw, drops)
                     if record is not None:
                         yield record
+                        if finishing:
+                            return
                 else:
                     yield normalize(raw, channel, drops, metadata=metadata)
         if done:
@@ -190,6 +193,9 @@ def _read_slots(buf, rx, channel, duration_s, boundary=None, metadata=False):
             # publish a truncated frame; finish the already started LL PDU.
             if link is None or not link.partial:
                 return
+            if now >= deadline + 1:
+                link.finish()
+            finishing = True
 
 
 def iio_context(uri=None):
@@ -204,15 +210,21 @@ def iio_context(uri=None):
     return iio, ctx
 
 
-def scan_available(*, follow=False):
+def scan_modes():
     """Extcap discovery must never tune, claim SPI or open a buffer."""
     try:
         _, ctx = iio_context()
         rx = ctx.find_device("ble-adv-rx")
-        return bool(rx and "scan_stream_v2" in rx.attrs and ctx.find_device("ad9361-phy")
-                    and (not follow or "hr_follow" in rx.attrs))
+        if rx and "scan_stream_v2" in rx.attrs and ctx.find_device("ad9361-phy"):
+            return (True, "hr_follow" in rx.attrs)
     except (RuntimeError, ValueError, ImportError, OSError):
-        return False
+        pass
+    return False, False
+
+
+def scan_available(*, follow=False):
+    scan, link = scan_modes()
+    return link if follow else scan
 
 
 @contextmanager
