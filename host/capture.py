@@ -79,6 +79,9 @@ def binary_records(source, start_ns, live):
         elapsed = (record.hw_ticks * 125 // 2 if record.hw_ticks is not None
                    else record.ticks * TICK_NS)
         error = record.error()
+        if record.phy == 2:
+            # AA detection is 24 us from a 2M preamble start vs 40 us at 1M.
+            elapsed += 16_000
         if origin_ns is None and not error and record.kind != STATUS:
             origin_ns = time.time_ns() - elapsed
         yield record, (origin_ns or 0) + elapsed, error
@@ -125,7 +128,7 @@ def main(argv=None):
     select.add_argument("--ndjson", metavar="FILE", help="Pluto v1 NDJSON session, '-' for stdin")
     select.add_argument("--live", action="store_true", help="read the Pluto receiver")
     parser.add_argument("--duration-s", type=float, help="stop live RX after this many seconds (at block end)")
-    parser.add_argument("--channel", choices=["37", "38", "39", "auto"], help="live channel (default 37)")
+    parser.add_argument("--channel", choices=["37", "38", "39", "auto", "follow"], help="live channel (default 37)")
     parser.add_argument("--scan-mask", type=int, choices=range(1, 8), help="auto: bits 0..2 = CH37..39")
     parser.add_argument("--dwell-ms", type=int, help="auto: 1..1000 ms per channel, default 10")
     parser.add_argument("--uri", help="live IIO device URI")
@@ -136,9 +139,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not args.live and (args.uri is not None or args.channel is not None):
         parser.error("--uri and --channel require --live")
-    auto = args.channel == "auto"
+    auto = args.channel in ("auto", "follow")
     if (args.scan_mask is not None or args.dwell_ms is not None) and not auto:
-        parser.error("--scan-mask and --dwell-ms require --live --channel auto")
+        parser.error("--scan-mask and --dwell-ms require --live --channel auto or follow")
     if args.dwell_ms is not None and not 1 <= args.dwell_ms <= 1000:
         parser.error("--dwell-ms must be in 1..1000")
     if args.duration_s is not None and (not args.live or not 0 < args.duration_s <= 3600):
@@ -147,7 +150,8 @@ def main(argv=None):
         parser.error("--start-ns is outside the PCAP timestamp range")
 
     # The FPGA sequence is free-running across capture sessions.
-    stats = {ch: Stats(expected=None if args.live else 0) for ch in CHANNELS}
+    stats = {ch: Stats(expected=None if args.live else 0)
+             for ch in (range(40) if args.channel == "follow" else CHANNELS)}
     unknown = 0
     streaming = args.live or args.ndjson == "-"
     binary = args.ndjson is None
@@ -159,7 +163,7 @@ def main(argv=None):
             from .pluto import pluto_records
             options = {"metadata": True} if args.output.suffix.lower() == ".pcapng" else {}
             if auto:
-                source = pluto_records(args.uri, "auto", duration_s=args.duration_s,
+                source = pluto_records(args.uri, args.channel, duration_s=args.duration_s,
                                        scan_mask=args.scan_mask or 7, dwell_ms=args.dwell_ms or 10, **options)
             else:
                 source = pluto_records(args.uri, int(args.channel or 37), duration_s=args.duration_s, **options)
@@ -180,6 +184,8 @@ def main(argv=None):
         return 1
 
     for channel, s in stats.items():
+        if channel < 37 and not (s.packets or s.invalid or s.bad_crc):
+            continue
         details = f" drops={s.drops} gaps={s.gaps} reordered={s.reordered}" if binary and not auto else ""
         print(f"CH{channel} packets={s.packets} status={s.status} bad_crc={s.bad_crc}"
               f" invalid={s.invalid}{details} filtered_requests={s.filtered_requests} connect_ind={s.connect_ind}")

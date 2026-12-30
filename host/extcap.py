@@ -12,6 +12,7 @@ from .pluto import pluto_records, scan_available
 
 INTERFACE = "pluto_ble"
 AUTO = "pluto_ble_scan"
+FOLLOW = "pluto_ble_hr"
 MASKS = {7: "37 + 38 + 39", 3: "37 + 38", 5: "37 + 39", 6: "38 + 39"}
 
 
@@ -27,7 +28,7 @@ def auto_config():
 def main(argv=None):
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--extcap-version", nargs="?")
-    parser.add_argument("--extcap-interface", choices=[INTERFACE, AUTO])
+    parser.add_argument("--extcap-interface", choices=[INTERFACE, AUTO, FOLLOW])
     parser.add_argument("--fifo")
     parser.add_argument("--extcap-control-in")
     parser.add_argument("--extcap-control-out")
@@ -39,7 +40,8 @@ def main(argv=None):
         mode.add_argument("--" + name, action="store_true")
     args = parser.parse_args(argv)
 
-    auto = args.extcap_interface == AUTO
+    follow = args.extcap_interface == FOLLOW
+    auto = args.extcap_interface in (AUTO, FOLLOW)
     if auto and args.channel is not None:
         parser.error("use --scan-mask on Auto Scan")
     if not auto and (args.scan_mask is not None or args.dwell_ms is not None):
@@ -52,6 +54,8 @@ def main(argv=None):
         print(f"interface {{value={INTERFACE}}}{{display=PlutoSDR BLE Sniffer}}")
         if scan_available():
             print(f"interface {{value={AUTO}}}{{display=PlutoSDR BLE Auto Scan}}")
+            if scan_available(follow=True):
+                print(f"interface {{value={FOLLOW}}}{{display=PlutoSDR BLE HR Follow}}")
         advertise_controls()
     elif not args.extcap_interface:
         parser.error("missing --extcap-interface")
@@ -68,7 +72,7 @@ def main(argv=None):
         if not args.fifo:
             parser.error("missing --fifo")
         if auto:
-            source = pluto_records(None, "auto", scan_mask=args.scan_mask or 7,
+            source = pluto_records(None, "follow" if follow else "auto", scan_mask=args.scan_mask or 7,
                                   dwell_ms=args.dwell_ms or 10, metadata=True)
         else:
             source = pluto_records(None, args.channel or 37, metadata=True)
@@ -78,7 +82,7 @@ def main(argv=None):
                   source as stream):
                 records = binary_records(stream, None, True)
                 capture(records, writer, live=True, quiet=True, binary=not auto,
-                        stats={ch: Stats(expected=None) for ch in CHANNELS},
+                        stats={ch: Stats(expected=None) for ch in (range(40) if follow else CHANNELS)},
                         device_filter=device_filter)
         except (BrokenPipeError, KeyboardInterrupt):
             return 0

@@ -25,6 +25,7 @@ class ScanPlan:
     mask: int = 7
     dwell_ms: int = 10
     previous: tuple | None = None
+    follow: bool = False
 
     def __post_init__(self):
         if not 1 <= self.mask <= 7 or not 1 <= self.dwell_ms <= 1000:
@@ -152,6 +153,10 @@ def _stream(buf, rx, channel, duration_s=None, boundary=None, metadata=False):
 
 
 def _read_slots(buf, rx, channel, duration_s, boundary=None, metadata=False):
+    link = None
+    if isinstance(channel, ScanPlan) and channel.follow:
+        from .link import LinkDecoder
+        link = LinkDecoder(channel.channels)
     last_check = 0.
     drops = 0
     deadline = None if duration_s is None else time.monotonic() + duration_s
@@ -172,11 +177,19 @@ def _read_slots(buf, rx, channel, duration_s, boundary=None, metadata=False):
         for offset in range(0, len(block), SLOT.size):
             raw = block[offset:offset + SLOT.size]
             if boundary is None or boundary.accept(raw):
-                yield normalize(raw, channel, drops, metadata=metadata)
+                if link is not None:
+                    record = link.feed(raw, drops)
+                    if record is not None:
+                        yield record
+                else:
+                    yield normalize(raw, channel, drops, metadata=metadata)
         if done:
             if boundary is not None and boundary.expected is not None:
                 raise RuntimeError("no marker before scan deadline")
-            return
+            # A finite capture may stop in the middle of a PDU. Do not
+            # publish a truncated frame; finish the already started LL PDU.
+            if link is None or not link.partial:
+                return
 
 
 def iio_context(uri=None):
@@ -191,18 +204,22 @@ def iio_context(uri=None):
     return iio, ctx
 
 
-def scan_available():
+def scan_available(*, follow=False):
     """Extcap discovery must never tune, claim SPI or open a buffer."""
     try:
         _, ctx = iio_context()
         rx = ctx.find_device("ble-adv-rx")
-        return bool(rx and "scan_stream_v2" in rx.attrs and ctx.find_device("ad9361-phy"))
+        return bool(rx and "scan_stream_v2" in rx.attrs and ctx.find_device("ad9361-phy")
+                    and (not follow or "hr_follow" in rx.attrs))
     except (RuntimeError, ValueError, ImportError, OSError):
         return False
 
 
 @contextmanager
 def arm_scan(phy, rx, plan):
+    follow = isinstance(plan, ScanPlan) and plan.follow
+    if follow and "hr_follow" not in rx.attrs:
+        raise RuntimeError("HR Follow needs the matched link bitstream and driver")
     if "scan_stream_v2" not in rx.attrs:
         raise RuntimeError("Auto Scan requires the continuous scan driver with board-side recovery")
     if _attr(phy, "altvoltage1", "powerdown", True).value.strip() != "1":
@@ -226,7 +243,7 @@ def arm_scan(phy, rx, plan):
         else:
             # A single bit and zero dwell select true fixed RX, no recalls.
             mask, ms = 1 << (plan - 37), 0
-        ctl.value = f"{mask} {ms}"
+        ctl.value = f"{mask} {ms}" + (" 1" if follow else "")
         armed = True
         if int(ctl.value) != mask:
             raise RuntimeError("driver did not arm the requested scan mask")
@@ -247,10 +264,11 @@ def arm_scan(phy, rx, plan):
 
 @contextmanager
 def pluto_records(uri, channel, *, duration_s=None, scan_mask=7, dwell_ms=10, metadata=False):
-    if channel == "auto":
-        channel = ScanPlan(scan_mask, dwell_ms)
+    follow = channel == "follow"
+    if follow or channel == "auto":
+        channel = ScanPlan(scan_mask, dwell_ms, follow=follow)
     elif channel not in LO:
-        raise ValueError("expected CH37, CH38, CH39 or auto")
+        raise ValueError("expected CH37, CH38, CH39, auto or follow")
     iio, ctx = iio_context(uri)
     rx = ctx.find_device("ble-adv-rx")
     phy = ctx.find_device("ad9361-phy")
@@ -274,7 +292,7 @@ def pluto_records(uri, channel, *, duration_s=None, scan_mask=7, dwell_ms=10, me
             # Keep USB blocks small for latency, but provide kernel headroom
             # for a reader which stops abruptly at the end of a Windows capture.
             rx.set_kernel_buffers_count(128)
-            ctx.set_timeout(1500)
+            ctx.set_timeout(8000 if follow else 1500)
         with config(phy, rx, channel):
             # Idle heartbeat every 100 ms bounds wait for a block. No raw IQ transfer.
             marker = rx.attrs.get("scan_stream_id") if managed else None

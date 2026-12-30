@@ -62,6 +62,10 @@ class DeviceList:
                 self.notify(SET, self.selected)
 
     def __call__(self, record):
+        if record.link_aa is not None:
+            from .link import ADVERTISER
+            with self.lock:
+                return self.selected in (ALL, ADVERTISER)
         key = advertiser(record)
         with self.lock:
             # Keep discovering while filtered. A scan response may be the first

@@ -14,9 +14,9 @@ SCAN_REQ, CONNECT_IND = 3, 5
 REQUEST_LENGTHS = {SCAN_REQ: 12, CONNECT_IND: 34}
 
 
-def crc24(pdu: bytes) -> bytes:
-    """LE advertising CRC, reflected to match the FIFO's bit/byte order."""
-    state = 0xAAAAAA  # bit-reversed 0x555555
+def crc24(pdu: bytes, init: int = 0x555555) -> bytes:
+    """LE link CRC. CRCInit is the LE integer from the request, not air-order bytes."""
+    state = 0xAAAAAA if init == 0x555555 else int(f"{init:024b}"[::-1], 2)
     for value in pdu:
         state ^= value
         for _ in range(8):
@@ -55,6 +55,11 @@ class Record:
     hw_ticks: int | None = None
     phase: int | None = None
     epoch: int | None = None
+    link_aa: int | None = None
+    crc_init: int | None = None
+    event: int | None = None
+    phy: int = 1
+    direction: int = 0
 
     @property
     def packet(self):
@@ -62,9 +67,18 @@ class Record:
 
     @property
     def pdu_type(self):
-        return self.data[0] & 0x0F
+        return self.data[0] & 0x0F if self.link_aa is None else None
 
     def error(self):
+        if self.link_aa is not None:
+            if not (0 <= self.channel <= 36 and self.crc_init is not None and
+                    self.link_aa not in (0, 0x8e89bed6, 0xffffffff) and
+                    5 <= self.length == len(self.data) <= 260 and
+                    self.length == self.data[1] + 5 and self.data[0] & 3):
+                return "format"
+            if self.kind != DATA or crc24(self.data[:-3], self.crc_init) != self.data[-3:]:
+                return "crc"
+            return None
         if self.version != 1 or self.channel not in CHANNELS or self.reserved != b"\x00\x00":
             return "format"
         if self.kind == STATUS:
@@ -84,6 +98,9 @@ class Record:
         return None
 
     def describe(self):
+        if self.link_aa is not None:
+            return (f"CH{self.channel} LE {self.phy}M AA=0x{self.link_aa:08x} "
+                    f"event={self.event} LLID={self.data[0] & 3} length={self.data[1]}")
         address = self.data[2:8][::-1].hex(":")
         if self.pdu_type == CONNECT_IND:
             # The over-air AA of this packet is still the advertising AA.

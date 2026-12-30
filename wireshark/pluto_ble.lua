@@ -8,7 +8,10 @@ local crc_valid = Field.new("btle_rf.flags.crc_valid")
 local crc_checked = Field.new("btle_rf.flags.crc_checked")
 local phy = Field.new("btle_rf.phy")
 local ch_by_rf = {[0]=37, [12]=38, [39]=39}
+for ch=0,36 do ch_by_rf[ch + (ch < 11 and 1 or 2)] = ch end
 local f = {
+    event = ProtoField.uint16("pluto_ble.event", "Connection event", base.DEC),
+    direction = ProtoField.string("pluto_ble.direction", "Estimated direction"),
     channel = ProtoField.uint8("pluto_ble.channel", "BLE channel", base.DEC),
     mhz = ProtoField.uint16("pluto_ble.mhz", "Center frequency (MHz)", base.DEC),
     phy = ProtoField.string("pluto_ble.phy", "PHY"),
@@ -42,7 +45,11 @@ function pluto.dissector(tvb, pinfo, tree)
     end
     add(f.channel, ch)
     add(f.mhz, m.mhz)
-    if phy() and phy().value == 0 then add(f.phy, "LE 1M") end
+    if phy() then add(f.phy, ({[0]="LE 1M", [1]="LE 2M", [2]="LE Coded"})[phy().value]) end
+    if ch < 37 then
+        add(f.event, m.event)
+        add(f.direction, ({[0]="Unknown", [1]="Central to peripheral", [2]="Peripheral to central"})[m.dir])
+    end
     if crc_checked() and crc_checked().value and crc_valid() then
         add(f.crc, crc_valid().value and "OK" or "Bad")
     end

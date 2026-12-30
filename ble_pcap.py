@@ -55,8 +55,19 @@ class PcapWriter(AbstractContextManager):
 
     def write(self, pdu_crc: bytes, channel: int, time_ns: int, *, metadata=None) -> None:
         """Record one CRC-verified, dewhitened PDU + air-order CRC at Unix time_ns."""
-        if channel not in _RF_INDEX:
-            raise ValueError("expected a primary advertising channel (37, 38 or 39)")
+        data = metadata is not None and metadata.link_aa is not None
+        flags = _FLAGS
+        if data:
+            if not 0 <= channel <= 36 or metadata.phy not in (1, 2) or metadata.direction not in (0, 1, 2):
+                raise ValueError("invalid data-channel RF context")
+            index = channel + (1 if channel < 11 else 2)
+            aa = metadata.link_aa
+            flags |= (metadata.phy - 1) << 14
+            flags |= (0, 2, 3)[metadata.direction] << 7
+        else:
+            if channel not in _RF_INDEX:
+                raise ValueError("expected a primary advertising channel (37, 38 or 39)")
+            index, aa = _RF_INDEX[channel], _ADV_AA
         if len(pdu_crc) < 5 or len(pdu_crc) != 2 + pdu_crc[1] + 3:
             raise ValueError("PDU length does not match header and CRC")
         seconds, nanos = divmod(time_ns, 1_000_000_000)
@@ -64,16 +75,18 @@ class PcapWriter(AbstractContextManager):
             raise ValueError("timestamp outside the PCAP range")
 
         # Ten-byte pseudo-header, then the LL packet beginning at the access address.
-        rf = pack("<B3xIH", _RF_INDEX[channel], _ADV_AA, _FLAGS)
-        packet = rf + pack("<I", _ADV_AA) + pdu_crc
+        rf = pack("<B3xIH", index, aa, flags)
+        packet = rf + pack("<I", aa) + pdu_crc
         if not self.enhanced:
             self._file.write(pack("<IIII", seconds, nanos, len(packet), len(packet)) + packet)
             return
 
         # Keep the complete RF + LL bytes standard. A versioned EPB comment
         # carries Pluto metadata without pretending this is a Nordic device.
-        air_us = (1 + 4 + len(pdu_crc)) * 8  # LE 1M preamble + AA + PDU/CRC
-        note = f"PlutoSDR BLE v1 ch={channel} mhz={2402 + 2*_RF_INDEX[channel]} air_us={air_us}"
+        air_us = (6 + len(pdu_crc)) * 4 if data and metadata.phy == 2 else (5 + len(pdu_crc)) * 8
+        note = f"PlutoSDR BLE v1 ch={channel} mhz={2402 + 2*index} air_us={air_us}"
+        if data:
+            note += f" event={metadata.event} dir={metadata.direction}"
         if metadata is not None and metadata.hw_ticks is not None:
             note += (f" seq={metadata.seq} tick={metadata.hw_ticks} phase={metadata.phase}"
                      f" epoch={metadata.epoch} drops={metadata.drops}")

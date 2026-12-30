@@ -41,7 +41,8 @@ class ExtcapTests(unittest.TestCase):
         self.assertIn("{value=5}{display=37 + 39}", text)
         self.assertIn("{range=1,1000}{default=10}", text)
         self.assertIn("{number=256}", text)
-        available.assert_called_once()
+        self.assertIn("interface {value=pluto_ble_hr}", text)
+        available.assert_called_with(follow=True)
 
     @patch("host.extcap.PcapWriter")
     @patch("host.extcap.pluto_records")
