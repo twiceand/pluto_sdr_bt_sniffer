@@ -27,11 +27,15 @@
 
 实时输出使用 PCAPNG，保留标准 BLE RF 头和原始 LL 字节。命令行用 `-o example.pcapng` 保存扩展信息，经典 .pcap 不含逐包注释。点击包详情中的 PlutoSDR BLE Receiver 可看 16 MHz AA 时间戳、选相、频道轮次和采样时的累计丢弃数等。常用过滤器：`pluto_ble.channel == 38`、`pluto_ble.drops > 0`、`pluto_ble.gap_us < 151`。
 
-- Seq 是 FPGA 队列序号；Epoch 是信道配置轮次，不是连接事件号。设备过滤、CRC 错包和未导出的 SCAN_REQ 都可能造成可见序号不连续。
+- 列表按 nRF 风格显示 Source、SN、NESN、MD 和 Event。Source 是角色，数据方向由 FPGA 估计，漏帧时可能错误。AdvA / Peer 在连接后使用 Wireshark 关联的外设地址。SN 和 NESN 是空口的一位序号；Event 是连接事件号。FPGA 队列序号和信道配置轮次仍在接收器详情中，过滤字段为 `pluto_ble.seq`、`pluto_ble.epoch`。
 - Gap 是上一个已输出包结束至本包开始的估算时间（µs），不是相邻包起点之差。例如 LE 1M、17 字节广播载荷占空 216 µs，若起点相差 365.625 µs，则 Gap 为 149.625 µs。
 - 未提供逐包天线功率，不把 dBFS 标为 dBm。旧数据没有的 FPGA 字段保持空白。
 
 ## 连接跟踪版：PlutoSDR BLE HR Follow
+
+更新后退出 Wireshark，运行 `.\install_extcap.ps1`，再使用 **PlutoSDR_BLE** 打开原始 PCAPNG。**No Empty** 仅隐藏空 LL 包，不删除包。**GATT**、**HR** 和 **Battery** 分别筛选已映射属性、心率和电量。也可使用 `pluto_ble.uuid == 0x2a04`、`pluto_ble.bpm`、`pluto_ble.battery`、`pluto_ble.rr`。
+
+手机复用缓存而未交换完整服务表时，原生 ATT 树可能保留 Unknown。对实验板 `fb:95:41:d4:32:26`，插件根据[本地固件配置](../../peripheral_hr/prj.conf)、[GAP](../../../../subsys/bluetooth/host/gatt.c)、[电量](../../../../subsys/bluetooth/services/bas/bas.c)、[设备信息](../../../../subsys/bluetooth/services/dis.c)和[心率](../../../../subsys/bluetooth/services/hrs.c)布局补充 Info 和独立的 Bluetooth GATT (Zephyr HR profile) 树。连接后的设备名也来自该配置。此表是指定固件的推断，不是空口发现结果；更换固件后须核对句柄。遇到其他外设、当前帧 UUID 冲突或没有关联句柄的响应时，不套用该表。原始 LL 字节和原生 ATT 树不变。
 
 [独立连接版工程与验收](fpga/link/README.md)为自有 Zephyr 心率板增加未加密的单连接跟踪。只有配套镜像和驱动提供 hr_follow 时此接口才出现，不会把旧 Auto Scan 冒充连接模式。先启动 HR Follow，再从手机发起连接。可过滤 `btle.control_opcode`、`btl2cap`、`btatt`、`pluto_ble.event == 0`。收到加密启动、连接终止或超时会回到广播；不支持中途接入已建链的会话。
 
