@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Validate the actual XSim AXI slots through the same Pluto/Wireshark path."""
+import argparse
 from datetime import datetime
 from pathlib import Path
 from struct import Struct
@@ -64,10 +65,14 @@ def replay_live(slots, path):
 
 
 def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--edge", action="store_true", help="CSA1/CH0 empty and long PDU regression")
+    edge=parser.parse_args().edge
     decoder=LinkDecoder((38,))
     records=[]
     slots=[]
-    for line in (ROOT/"build/link-vectors/xsim/link_slots.txt").read_text().splitlines():
+    name="edge_slots.txt" if edge else "link_slots.txt"
+    for line in (ROOT/"build/link-vectors/xsim"/name).read_text().splitlines():
         slots.append(WORDS.pack(*(int(word,16) for word in line.split())))
         record=decoder.feed(slots[-1])
         if record:
@@ -75,18 +80,21 @@ def main():
                 raise ValueError(f"invalid simulated PDU: {record.error()}")
             records.append(record)
     decoder.finish()
-    if [(r.channel,r.event,r.phy,r.length) for r in records] != [
-            (38,None,1,39),(15,0,1,11),(15,0,1,14),(26,1,1,10),(36,2,2,260),(36,2,2,7)]:
+    expected = [(38,None,1,39),(15,0,1,11),(15,0,1,14),(26,1,1,10),(36,2,2,260),(36,2,2,7)]
+    if edge:
+        expected = [(38,None,1,39),(0,0,1,5),(0,0,1,256),(0,1,1,10),(0,2,2,260),(0,2,2,7)]
+    if [(r.channel,r.event,r.phy,r.length) for r in records] != expected:
         raise RuntimeError("event/channel mismatch")
-    if records[4].packet[9:-3] != bytes(range(248)):
+    if records[4].packet[9:-3] != bytes(range(248)) or (edge and records[2].packet[9:-3] != bytes(range(244))):
         raise RuntimeError("fragment corruption")
-    path=ROOT/"build"/datetime.now().strftime("sim-link-%Y%m%d-%H%M%S-%f.pcapng")
+    prefix="sim-edge-" if edge else "sim-link-"
+    path=ROOT/"build"/datetime.now().strftime(prefix+"%Y%m%d-%H%M%S-%f.pcapng")
     replay_live(slots,path)
     layers=summarize(packets(path))
     print(path,layers)
     if (layers["rejected"] or len(layers["connect_ind"])!=1 or
         layers["ll_data_channel"]!=5 or layers["att_opcode"].get("0x1b")!=2 or
-        layers["l2cap_cid"].get("0x0004")!=2 or sum(layers["ll_control"].values())!=3):
+        layers["l2cap_cid"].get("0x0004")!=2 or sum(layers["ll_control"].values())!=(2 if edge else 3)):
         raise RuntimeError("unexpected TShark protocol layers")
     print("LINK_PROTOCOLS_PASS")
 

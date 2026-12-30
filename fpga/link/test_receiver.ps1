@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-param([string]$VivadoRoot = 'C:/AMDDesignTools/2026.1/Vivado')
+param([switch]$EdgeCases, [string]$VivadoRoot = 'C:/AMDDesignTools/2026.1/Vivado')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 $stage = "$root/build/nano-link-v2"
@@ -11,7 +11,9 @@ if ($src.Count -ne 15) { throw 'Stage the scan candidate first' }
 & $py -B "$tb/gen_pluto_rx_vectors.py"
 if ($LASTEXITCODE) { throw 'IQ generation failed' }
 Copy-Item "$root/BTLE/build/tmp/pluto_rx/v01_ch*.txt" "$root/build/link-vectors/"
-& $py -B "$PSScriptRoot/receiver_tb.py" "$work/tb.sv"
+$options = @()
+if ($EdgeCases) { $options += '--edge' }
+& $py -B "$PSScriptRoot/receiver_tb.py" "$work/tb.sv" @options
 if ($LASTEXITCODE) { throw 'Testbench generation failed' }
 Push-Location $work.FullName
 try {

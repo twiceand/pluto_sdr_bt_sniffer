@@ -21,6 +21,18 @@ cases=[
     (36,"02fffb0004001b1c00"+bytes(range(248)).hex(),True),
     (36,"03020213",True),
 ]
+edge = "--edge" in sys.argv[2:]
+if edge:
+    # CSA1, two enabled channels, hop=10: remap 10, 20, 30 back to CH0.
+    # Verify an empty PDU and a long 1M one, including the old timeout boundary.
+    req = bytearray.fromhex(connect)
+    req[0] &= ~0x20
+    req[30:36] = bytes.fromhex("03000000000a")
+    cases[0] = (38, req.hex(), False)
+    cases[1] = (0, "0100", False)
+    cases[2] = (0, "02fbf70004001b1c00"+bytes(range(244)).hex(), False)
+    for idx in (3,4,5):
+        cases[idx] = (0, *cases[idx][1:])
 for idx,(ch,packet,two) in enumerate(cases):
     init="555555" if ch==38 else "d327da"
     aa="D6BE898E" if ch==38 else "23d4b9d7"
@@ -48,4 +60,9 @@ prefix=prefix.replace("    btle_rx_pluto_top dut (","""
     btle_rx_pluto_top dut (
         .probe_ps_cs(1'b1),.probe_ps_sck(1'b0),.probe_miso(miso),
         .probe_own(own),.probe_cs(cs_n),.probe_serial_bit(sck),.probe_mosi(mosi),""")
-out.write_text(prefix+(ROOT/"fpga/link/receiver_tasks.svh").read_text())
+suffix=(ROOT/"fpga/link/receiver_tasks.svh").read_text()
+if edge:
+    for ch in (15,26,36):
+        suffix=suffix.replace(f",{ch},",",0,")
+    suffix=suffix.replace("count!=12","count!=18").replace("link_slots.txt","edge_slots.txt")
+out.write_text(prefix+suffix)
