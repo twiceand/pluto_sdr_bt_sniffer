@@ -6,40 +6,40 @@
 
 ## 2026-12-31 · HR Follow 实机验收
 
-已加载[连接版 PL 与配套模块](fpga/link/README.md)，仅 RAM。冷启动后曾读到 30.72 MSPS，超过接收核设计速率并出现 IQ 溢出。受管接口现在在空闲、TX LO 关闭、Fast Lock 未激活时，先设置并读回 8 MSPS、2 MHz 和 fast_attack，再允许驱动校准和启动。退出保留这些接收参数，驱动恢复原 RX LO 和档位。
+已加载[连接版 PL 与配套模块](../fpga/link/README.md)，仅 RAM。冷启动后曾读到 30.72 MSPS，超过接收核设计速率并出现 IQ 溢出。受管接口现在在空闲、TX LO 关闭、Fast Lock 未激活时，先设置并读回 8 MSPS、2 MHz 和 fast_attack，再允许驱动校准和启动。退出保留这些接收参数，驱动恢复原 RX LO 和档位。
 
-通过已安装的 **PlutoSDR BLE HR Follow** 接口运行 [TShark 实测](scripts/check_hr_follow.py) 62 秒，[手机重连记录](../tests/phone_nrf/results/20261231-022051-285883.jsonl) 7 次成功，[空口文件](build/hr-link-1798654847388006800.pcapng) 3,470 帧。单射频分时扫描收到其中 3 次目标 CONNECT_IND，3 次都捕获到 LL 和 ATT，各自覆盖 37 个数据信道，均有 1M 和 2M。没有收到请求的 4 次不计为已跟踪。
+通过已安装的 **PlutoSDR BLE HR Follow** 接口运行 [TShark 实测](../scripts/check_hr_follow.py) 62 秒，手机重连记录（`../tests/phone_nrf/results/20261231-022051-285883.jsonl`） 7 次成功，空口文件（`build/hr-link-1798654847388006800.pcapng`） 3,470 帧。单射频分时扫描收到其中 3 次目标 CONNECT_IND，3 次都捕获到 LL 和 ATT，各自覆盖 37 个数据信道，均有 1M 和 2M。没有收到请求的 4 次不计为已跟踪。
 
 - 第 180 帧 CH38 建连，第 181 帧 CH19 事件 0，第 189 帧 CH27 事件 1，第 191 帧 CH7 事件 2。第 195 帧为 ATT 请求，213 帧为 CH6 上的 ATT 通知。
-- 共 749 帧数据信道 LL（含 31 帧控制），34 帧 CID 0x0004 上的 ATT（含 16 帧通知），数据畸形帧 0。[验收日志](build/hr-proof-20261231-022043.txt) 结果 LIVE_HR_FOLLOW_PASS。停止后 armed、Fast Lock、host_drops、queue_drops、iq_overflows、io_errors 和 fault 均为 0，TX LO 保持关闭；接收端另计 801 个坏 CRC，未写入文件。以上不是空口无丢包证明。
+- 共 749 帧数据信道 LL（含 31 帧控制），34 帧 CID 0x0004 上的 ATT（含 16 帧通知），数据畸形帧 0。验收日志（`build/hr-proof-20261231-022043.txt`） 结果 LIVE_HR_FOLLOW_PASS。停止后 armed、Fast Lock、host_drops、queue_drops、iq_overflows、io_errors 和 fault 均为 0，TX LO 保持关闭；接收端另计 801 个坏 CRC，未写入文件。以上不是空口无丢包证明。
 
 ## 2026-12-30 · CONNECT_IND 与分层解析回归
 
-- [模拟 IQ 回放结果](build/sim-connect-20261230-202626-448916.pcap)：固定回归 6/6、扫描 4/4。CH38 输入含 +175 kHz 频偏，经 CFO 补偿、解调、去白化、CRC 和包队列，主机复算通过。TShark 将第 2 帧解析为 CONNECT_IND，连接 AA 0xd7b9d423，CRCInit 0xda27d3，间隔 30 ms，信道图 ffffffff1f，Hop 11。没有向空口发送数据。
-- [自有心率板 V13 历史抓包](../tests/auto_wireshark/results/20261229-023019-807068/001/hr.pcapng)：原生 TShark 解析出 1 个连接请求、10,873 帧数据信道 LL 包（含 42 帧控制包）、253 帧 ATT，其中 235 帧为通知。按帧计数，不代表去重后的业务消息。SMP 无样本。该文件来自 nRF，不是本次 SDR 空口实测。
+- 模拟 IQ 回放结果（`build/sim-connect-20261230-202626-448916.pcap`）：固定回归 6/6、扫描 4/4。CH38 输入含 +175 kHz 频偏，经 CFO 补偿、解调、去白化、CRC 和包队列，主机复算通过。TShark 将第 2 帧解析为 CONNECT_IND，连接 AA 0xd7b9d423，CRCInit 0xda27d3，间隔 30 ms，信道图 ffffffff1f，Hop 11。没有向空口发送数据。
+- 自有心率板 V13 历史抓包（`../tests/auto_wireshark/results/20261229-023019-807068/001/hr.pcapng`）：原生 TShark 解析出 1 个连接请求、10,873 帧数据信道 LL 包（含 42 帧控制包）、253 帧 ATT，其中 235 帧为通知。按帧计数，不代表去重后的业务消息。SMP 无样本。该文件来自 nRF，不是本次 SDR 空口实测。
 
 ## 2026-12-30 20:05 · S5 Wireshark 三信道实时包流
 
-FPGA 保持 b916533c…，RAM 模块 78ab5a8a…；不改 Flash。使用已安装的 Extcap 和 [TShark 验收程序](scripts/check_scan_stream.py)，两轮均按默认自动扫描（10 ms）→ 掩码 5（20 ms）→ 固定 CH37 顺序进行。下表为文件中的有效帧，链接仅在本机可用。Wireshark RF 频率索引 0/12/39 对应 BLE 逻辑信道 37/38/39。
+FPGA 保持 b916533c…，RAM 模块 78ab5a8a…；不改 Flash。使用已安装的 Extcap 和 [TShark 验收程序](../scripts/check_scan_stream.py)，两轮均按默认自动扫描（10 ms）→ 掩码 5（20 ms）→ 固定 CH37 顺序进行。下表为文件中的有效帧，链接仅在本机可用。Wireshark RF 频率索引 0/12/39 对应 BLE 逻辑信道 37/38/39。
 
 | 轮次 | 接口配置 | CH37 | CH38 | CH39 | 合计 |
 |---|---|---:|---:|---:|---:|
-| [200430](build/s5-20261230-200430/results.json) | [auto](build/s5-20261230-200430/auto.pcapng) | 50 | 95 | 103 | 248 |
-| [200430](build/s5-20261230-200430/results.json) | [mask5](build/s5-20261230-200430/mask5.pcapng) | 97 | 0 | 134 | 231 |
-| [200430](build/s5-20261230-200430/results.json) | [fixed](build/s5-20261230-200430/fixed.pcapng) | 213 | 0 | 0 | 213 |
-| [200548](build/s5-20261230-200548/results.json) | [auto](build/s5-20261230-200548/auto.pcapng) | 53 | 100 | 95 | 248 |
-| [200548](build/s5-20261230-200548/results.json) | [mask5](build/s5-20261230-200548/mask5.pcapng) | 96 | 0 | 142 | 238 |
-| [200548](build/s5-20261230-200548/results.json) | [fixed](build/s5-20261230-200548/fixed.pcapng) | 185 | 0 | 0 | 185 |
+| 200430（`build/s5-20261230-200430/results.json`） | auto（`build/s5-20261230-200430/auto.pcapng`） | 50 | 95 | 103 | 248 |
+| 200430（`build/s5-20261230-200430/results.json`） | mask5（`build/s5-20261230-200430/mask5.pcapng`） | 97 | 0 | 134 | 231 |
+| 200430（`build/s5-20261230-200430/results.json`） | fixed（`build/s5-20261230-200430/fixed.pcapng`） | 213 | 0 | 0 | 213 |
+| 200548（`build/s5-20261230-200548/results.json`） | auto（`build/s5-20261230-200548/auto.pcapng`） | 53 | 100 | 95 | 248 |
+| 200548（`build/s5-20261230-200548/results.json`） | mask5（`build/s5-20261230-200548/mask5.pcapng`） | 96 | 0 | 142 | 238 |
+| 200548（`build/s5-20261230-200548/results.json`） | fixed（`build/s5-20261230-200548/fixed.pcapng`） | 185 | 0 | 0 | 185 |
 
 每次停止后，扫描掩码和 Fast Lock 清零、RX LO 恢复 2400 MHz、TX LO 仍关闭；IQ 溢出、队列丢弃、主机丢弃、I/O 错误、故障计数均为零。文件时间戳不倒退、帧有 CRC 字段且未标为畸形。验证的是在线解码与模式交接，不是空口零丢包：主机过滤请求帧，Windows 停止接收与板端关闭缓冲之间仍有在途数据，不能以文件帧数对齐最终 FPGA 好帧数。
 
-第一版 Windows 强制停止时不能依靠 Python 清理，现由板端 IIO 线程准备并恢复射频档。修复 ARM 错误码符号判断和固定接收启动期的 IQ 门控后，增加会话起始标记以隔离旧 USB 数据；匹配标记后仍严格检查信道、epoch 和全局序号。无需手动切换频率。见[操作说明](README.md)。
+第一版 Windows 强制停止时不能依靠 Python 清理，现由板端 IIO 线程准备并恢复射频档。修复 ARM 错误码符号判断和固定接收启动期的 IQ 门控后，增加会话起始标记以隔离旧 USB 数据；匹配标记后仍严格检查信道、epoch 和全局序号。无需手动切换频率。见[操作说明](../README.md)。
 
 ## 2026-12-30 08:48 · 修订驱动启停复测通过
 
-同一 FPGA 镜像 b916533c…，驱动 6422516e…，通过 RAM 加载。串口 COM9。[IQ 回归](build/iq-20261230-084809-542650/results.json)通过，内部测试音 +250 kHz，关断注入后 ADC RMS 6.474 码值。[首轮](build/pl-scan-1798591694949808900.json) 90 个窗口，三信道好帧 19/35/29，共 83 个，记录 92 条，IQ 溢出为 0。
+同一 FPGA 镜像 b916533c…，驱动 6422516e…，通过 RAM 加载。串口 COM9。IQ 回归（`build/iq-20261230-084809-542650/results.json`）通过，内部测试音 +250 kHz，关断注入后 ADC RMS 6.474 码值。首轮（`build/pl-scan-1798591694949808900.json`） 90 个窗口，三信道好帧 19/35/29，共 83 个，记录 92 条，IQ 溢出为 0。
 
-随后独立执行 [112 轮启停](build/scan-repeat-1798591730199510000.jsonl)，不含首轮。每轮 90 个开门窗口，共 10,080 个窗口。每轮均有三信道好帧，且满足通道好帧总数 = FPGA 好帧、记录数 = FPGA 好帧 + FPGA 坏帧。
+随后独立执行 112 轮启停（`build/scan-repeat-1798591730199510000.jsonl`），不含首轮。每轮 90 个开门窗口，共 10,080 个窗口。每轮均有三信道好帧，且满足通道好帧总数 = FPGA 好帧、记录数 = FPGA 好帧 + FPGA 坏帧。
 
 | CH37 好帧 | CH38 好帧 | CH39 好帧 | 合计好帧 | CRC 错误帧 | 总记录 |
 |---:|---:|---:|---:|---:|---:|
@@ -47,31 +47,31 @@ FPGA 保持 b916533c…，RAM 模块 78ab5a8a…；不改 Flash。使用已安�
 
 112 轮内序号缺口、信道与 epoch 相对变化不符、时间倒退、包队列丢弃、IQ 溢出和 fault 均为 0。复测前后 RX LO 均为 2400 MHz、TX LO 关闭，Fast Lock 与 BIST 均已退出。各轮独立准备和恢复，序号只在轮内检查；不是单次连续运行、ILA 测时或空口零漏包证明。此前异常未复现，不能由此反推当时事件的精确时刻。
 
-日志 SHA-256：`e2b7f13925dd5198a3d3c68e3b3921dd9cecffa13da8f3b2ca8d90bb36574a85`。复跑命令见[扫描版说明](fpga/scan/README.md)。
+日志 SHA-256：`e2b7f13925dd5198a3d3c68e3b3921dd9cecffa13da8f3b2ca8d90bb36574a85`。复跑命令见[扫描版说明](../fpga/scan/README.md)。
 
 ## 2026-12-30 · FPGA 自主跳频首次上板
 
-[扫描版](fpga/scan/README.md)通过 RAM 加载，镜像 b916533c…，首测驱动 1af448e8…。ARM 准备三档并锁住 SPI，PL 自主按 CH37 → CH38 → CH39 循环。每轮以 90 个开门窗口为停止条件，最后一个窗口未必走满 10 ms。验收驱动只导出统计，不是 Wireshark 多信道流。
+[扫描版](../fpga/scan/README.md)通过 RAM 加载，镜像 b916533c…，首测驱动 1af448e8…。ARM 准备三档并锁住 SPI，PL 自主按 CH37 → CH38 → CH39 循环。每轮以 90 个开门窗口为停止条件，最后一个窗口未必走满 10 ms。验收驱动只导出统计，不是 Wireshark 多信道流。
 
-- [IQ 回归](build/iq-20261230-013806-792772/results.json)：8 MSPS，每组 16,384 对 IQ；测试音 +250 kHz，关闭注入后 ADC RMS 14.025 码值。PL 与 PS 读回芯片 ID 0x0A 一致，RX 测试音寄存器 0 → 0x1B → 0。
-- [首轮](build/pl-scan-1798565892191116400.json)：90 个窗口，76 条记录，CH37/38/39 分别 18/23/21 个 CRC 正确帧，共 62 个。末次数字 RSSI 为 CH39 −45 dBFS，三个频偏校正值均为 0。不是天线 dBm、自动估频或受控空口收包率。
-- [随后五轮](build/scan-repeat-1798565936049003900.jsonl)：每轮 90 个窗口。含首轮共 540 个窗口、498 条记录、397 个好帧。序号缺口、信道与 epoch 相对变化不符、时间倒退、队列丢弃、IQ 溢出和故障计数均为 0。
+- IQ 回归（`build/iq-20261230-013806-792772/results.json`）：8 MSPS，每组 16,384 对 IQ；测试音 +250 kHz，关闭注入后 ADC RMS 14.025 码值。PL 与 PS 读回芯片 ID 0x0A 一致，RX 测试音寄存器 0 → 0x1B → 0。
+- 首轮（`build/pl-scan-1798565892191116400.json`）：90 个窗口，76 条记录，CH37/38/39 分别 18/23/21 个 CRC 正确帧，共 62 个。末次数字 RSSI 为 CH39 −45 dBFS，三个频偏校正值均为 0。不是天线 dBm、自动估频或受控空口收包率。
+- 随后五轮（`build/scan-repeat-1798565936049003900.jsonl`）：每轮 90 个窗口。含首轮共 540 个窗口、498 条记录、397 个好帧。序号缺口、信道与 epoch 相对变化不符、时间倒退、队列丢弃、IQ 溢出和故障计数均为 0。
 - 第六次复测告警后停止，未写入上述成功行。现场回读 90 个窗口、76 条记录，CH37/38/39 好帧 17/26/20，FPGA 好帧 63、坏帧 13，IQ 溢出 1，fault 0，其余连续性检查正常。RX LO 恢复至 2400 MHz，TX LO 关闭，Fast Lock 和 BIST 均已退出。不能由此宣称空口零丢包。
 - 原统计在关闭 ADC 门控前清零、释放后快照。XSim 在空闲期连续送入 1,400 组 IQ，复现了溢出计数为 1 而复位后故障位为 0；没有硬件事件时间戳证明该轮溢出的确切时刻。修订驱动 6422516e… 只在门控关闭时清零和快照，同一仿真固定模式 6/6、扫描 4/4 通过。FPGA 镜像不变；新版驱动复测见上节。
 
 ## 2026-12-30 · R3 自建 SPI 与原始 IQ 已上板通过
 
-本机隔离内核临时加载 CLG400 R3 和配套模块，未写 Flash。[操作与复测](fpga/spi_iq/README.md)；本机镜像校验见 [verified.json](build/nano-spi-iq-r3/verified.json)。旧 B3 的 ADC DMA 超时仅适用于旧镜像，R3 将 RX DMA sync 接高，TX 路径保持关闭。
+本机隔离内核临时加载 CLG400 R3 和配套模块，未写 Flash。[操作与复测](../fpga/spi_iq/README.md)；本机镜像校验见 verified.json（`build/nano-spi-iq-r3/verified.json`）。旧 B3 的 ADC DMA 超时仅适用于旧镜像，R3 将 RX DMA sync 接高，TX 路径保持关闭。
 
 - PS 负责上电初始化、校准、CH37 调谐、8 MSPS 和 2 MHz 带宽。PL 通过 10 MHz Mode 1 SPI 读 ID 0x037 = 0x0A，与 PS 一致；PL 控制 RX 测试音 0x3F4 从 0x00 → 0x1B → 0x00，PS/PL 均读回一致。每次事务后交还总线。未测试 PL 独立完成上电初始化或 LO 跳频。
-- [首测](build/iq-20261230-002323-106848/results.json)与[复测](build/iq-20261230-002412-155845/results.json)均为 SPI_IQ_PASS。每轮先取 16,384 组内部测试音，再关掉注入、重开 DMA 取 16,384 组 ADC IQ。测试音峰值均为 +250 kHz。首测复算 ±250 kHz 两个 FFT 频点合计占去直流后能量从 99.999976% 降到 0.070377%；两次 ADC 复数 RMS 分别为 90.21、79.36（采样码值，不是 dBm）。这证明已读到变化的非测试音样本，不能据此判定灵敏度或空口漏包率。
-- 布线后 12,624 LUT、21,539 FF，相对 B3 整机净增 89 LUT、60 FF。WNS +1.182 ns、WHS +0.011 ns。R3 的 66 条 Critical CDC 均为原有 DMA 端点，原等待同步端点被优化掉；没有新增 Critical 端点。不同于整机净增，[探针层级统计](build/nano-spi-iq-r3/platform_cdc/spi_resources.txt)为 110 LUT、62 FF。
+- 首测（`build/iq-20261230-002323-106848/results.json`）与复测（`build/iq-20261230-002412-155845/results.json`）均为 SPI_IQ_PASS。每轮先取 16,384 组内部测试音，再关掉注入、重开 DMA 取 16,384 组 ADC IQ。测试音峰值均为 +250 kHz。首测复算 ±250 kHz 两个 FFT 频点合计占去直流后能量从 99.999976% 降到 0.070377%；两次 ADC 复数 RMS 分别为 90.21、79.36（采样码值，不是 dBm）。这证明已读到变化的非测试音样本，不能据此判定灵敏度或空口漏包率。
+- 布线后 12,624 LUT、21,539 FF，相对 B3 整机净增 89 LUT、60 FF。WNS +1.182 ns、WHS +0.011 ns。R3 的 66 条 Critical CDC 均为原有 DMA 端点，原等待同步端点被优化掉；没有新增 Critical 端点。不同于整机净增，探针层级统计（`build/nano-spi-iq-r3/platform_cdc/spi_resources.txt`）为 110 LUT、62 FF。
 
 ## 2026-12-29 · B3 接收结果
 
 2026-12-29 在这台 NANO 上用 FPGA Manager 临时加载 CLG400 的 PL，再给原有 Linux 加载匹配模块。AD936x 探测和初始化成功，USB IIO 出现 `ad9361-phy` 与 `ble-adv-rx`。已关闭 TX 本振。旧系统仍报告 Rev.B，断电重启将回到原来的隔离镜像。
 
-最终 [10 秒分信道抓包](build/nano-air-20261229-130151/nano-ble.pcap) 用 8 MSPS、2 MHz 接收带宽、fast_attack。FPGA 做解调、去白化和 CRC，Linux 上传 64 字节记录。主机复算 CRC、过滤请求后生成纳秒 PCAP，已用 TShark 核对信道与帧数。空口记录仅保存在本机，详见 [计数](build/nano-air-20261229-130151/results.json)。
+最终 10 秒分信道抓包（`build/nano-air-20261229-130151/nano-ble.pcap`） 用 8 MSPS、2 MHz 接收带宽、fast_attack。FPGA 做解调、去白化和 CRC，Linux 上传 64 字节记录。主机复算 CRC、过滤请求后生成纳秒 PCAP，已用 TShark 核对信道与帧数。空口记录仅保存在本机，详见 计数（`build/nano-air-20261229-130151/results.json`）。
 
 | 顺序 | 主信道 | 频点 | FPGA CRC 正确 | 主机过滤的请求 | PCAP 广播及扫描响应 | CRC 错误 | 有效帧计数差 |
 |---|---|---|---:|---:|---:|---:|---:|
@@ -84,7 +84,7 @@ FPGA 保持 b916533c…，RAM 模块 78ab5a8a…；不改 Flash。使用已安�
 
 有效帧计数差等于 FPGA 的 `rx_good` 减去已写入 PCAP 的帧和主机过滤的请求。此次三个窗口内的序号缺口、乱序、队列和主机丢弃、IQ 溢出、格式错误与 I/O 错误均为 0。实机每次只收一个信道，不能据此承诺空口零丢包。
 
-此前的 [5 秒分信道测试](build/nano-air-20261229-130015/results.json) 记录了 1,038 帧及 33 个请求，FPGA 多计 3 帧，分别为 CH37 的 1 帧及 CH39 的 2 帧。驱动在缓冲区关闭时才停止接收，可能有尾帧没进入最后一个 USB 块。现有证据无法确定这 3 帧的去向。更早另有一次短测在启动时报告 IQ 溢出，已中止。已修复异常时 Python 缓冲区释放晚于恢复 RX 参数的问题。
+此前的 5 秒分信道测试（`build/nano-air-20261229-130015/results.json`） 记录了 1,038 帧及 33 个请求，FPGA 多计 3 帧，分别为 CH37 的 1 帧及 CH39 的 2 帧。驱动在缓冲区关闭时才停止接收，可能有尾帧没进入最后一个 USB 块。现有证据无法确定这 3 帧的去向。更早另有一次短测在启动时报告 IQ 溢出，已中止。已修复异常时 Python 缓冲区释放晚于恢复 RX 参数的问题。
 
 Wireshark 的 `btle_rf.channel` 为物理频率索引 0、12、39。时间按每段第一个有效记录的主机接收时间和 FPGA 计数估算，未与外部时钟同步。该历史 PCAP 不包含 CRC 错误帧、SCAN_REQ 或 CONNECT_IND；后续版本已保留 CONNECT_IND。
 
@@ -151,12 +151,12 @@ python -B scripts/check_live.py --seconds 10
 
 本机 `build/BTLE-Nano-RAM.zip` 是复跑包，只提供这次 RAM 试跑所需的加载工具、验证材料、主机代码及测试。实机 PCAP、启动镜像和构建所需的原始工程及工具链没有打包。解压到新的本机目录，在其中运行 `.\setup.ps1`。下面的完整重建步骤适用于原工程。
 
-- [FPGA 说明](BTLE/fpga/pluto/nano/README.md)涵盖 ADI v0.39 基线、NANO 板型、Vivado 构建与跨时钟域审核。审核时需要本机保留的 CLG225 基线，用于对照相同的接收 RTL 和 DMA 路径。
+- FPGA 说明（`BTLE/fpga/pluto/nano/README.md`）涵盖 ADI v0.39 基线、NANO 板型、Vivado 构建与跨时钟域审核。审核时需要本机保留的 CLG225 基线，用于对照相同的接收 RTL 和 DMA 路径。
 - `wsl.exe -d Ubuntu --exec bash scripts/build_nano_ram_driver.sh` 使用本机保存的原版隔离内核编译 32 位 ARM 模块，检查对应 zImage、内核版本与符号版本。
-- `wsl.exe -d Ubuntu --exec bash scripts/build_nano.sh` 生成独立的 [NANO Linux 候选](BTLE/firmware/pluto/nano/README.md)。通过离线审核后可用 `wsl.exe -d Ubuntu --exec bash scripts/package_nano.sh` 打包实验 FIT。该候选内核、设备树和 rootfs 均未由 RAM 加载脚本替换。
+- `wsl.exe -d Ubuntu --exec bash scripts/build_nano.sh` 生成独立的 NANO Linux 候选（`BTLE/firmware/pluto/nano/README.md`）。通过离线审核后可用 `wsl.exe -d Ubuntu --exec bash scripts/package_nano.sh` 打包实验 FIT。该候选内核、设备树和 rootfs 均未由 RAM 加载脚本替换。
 
 ## Wireshark 实时抓包（Windows）
 
 完成 setup.ps1 后，在本目录运行一次 `.\install_extcap.ps1`。它将启动脚本写入当前用户的 Wireshark extcap 目录，移动工程后需重装。刷新接口列表（F5）或重启 Wireshark，双击 **PlutoSDR BLE Sniffer**。默认 CH37，点击齿轮可选 CH38 或 CH39；每次只收一个信道。使用 Wireshark 停止按钮结束接收。
 
-固定接口常驻列表，不代表设备已就绪。启动时自动选择 USB IIO 设备，需已加载 ble-adv-rx，不要同时运行其他接收程序。固定接口和 Auto Scan 只接收广播信道，看到 CONNECT_IND 也不会切入数据信道。要跟踪心率板，请按[连接版 RAM 加载步骤](fpga/link/README.md)操作并选择 **PlutoSDR BLE HR Follow**，然后重连。卸载时仅移除 %APPDATA%\Wireshark\extcap\pluto_ble.bat。
+固定接口常驻列表，不代表设备已就绪。启动时自动选择 USB IIO 设备，需已加载 ble-adv-rx，不要同时运行其他接收程序。固定接口和 Auto Scan 只接收广播信道，看到 CONNECT_IND 也不会切入数据信道。要跟踪心率板，请按[连接版 RAM 加载步骤](../fpga/link/README.md)操作并选择 **PlutoSDR BLE HR Follow**，然后重连。卸载时仅移除 %APPDATA%\Wireshark\extcap\pluto_ble.bat。

@@ -4,7 +4,7 @@
 
 **交付目标：** Wireshark 选择 Auto Scan 后，FPGA 自主循环 CH37 → CH38 → CH39。ARM 负责初始化、交接和上传，PC 与 ARM 均不参与逐跳调度。停止后可直接恢复固定信道。这里是单射频分时扫描，不是三路并收，也不包含连接态跳频。
 
-**2026-12-30：** [扫描 RTL 与验收入口](fpga/scan/README.md)。S1 已在 R3 上验证 PS 存储和召回 Profile；S2 至 S4 已完成 XSim 端到端验证及[PL 三信道首次上板](NANO.md)。连续六轮通过，第七轮 IQ 溢出计数为 1。修订统计边界后，实板另跑 112 轮、10,080 个开门窗口，IQ 溢出为 0，逐轮对账通过。S5 的 Wireshark Auto Scan 已通过[两轮 TShark 实机回归](NANO.md)，验证默认三信道、CH37/39 掩码、回切固定信道及停机恢复。反复启停不等于单次长时间连续扫描；S6 长测、ILA 测时与受控源覆盖仍待验收。
+**2026-12-30：** [扫描 RTL 与验收入口](../fpga/scan/README.md)。S1 已在 R3 上验证 PS 存储和召回 Profile；S2 至 S4 已完成 XSim 端到端验证及[PL 三信道首次上板](NANO.md)。连续六轮通过，第七轮 IQ 溢出计数为 1。修订统计边界后，实板另跑 112 轮、10,080 个开门窗口，IQ 溢出为 0，逐轮对账通过。S5 的 Wireshark Auto Scan 已通过[两轮 TShark 实机回归](NANO.md)，验证默认三信道、CH37/39 掩码、回切固定信道及停机恢复。反复启停不等于单次长时间连续扫描；S6 长测、ILA 测时与受控源覆盖仍待验收。
 
 - PS 参考：本机 0→1→2→0，RX 0x25A 回读 0x01、0x21、0x41、0x01；约一秒的四个窗口分别有 86、67、75、77 个 CRC 正确帧。原始/写入的 ALC 字为 180、176、166，未在该次板测触发同值修正。回读已核对，测试后恢复档内容、本振与 TX 关闭状态。此为环境广播，未使用可控发射源，也不是跳频延迟测量。
 - 仿真：10 个 XSim 测试台，包括调度器 10,000 次加速驻留。真实解调 RTL 与 XPM FIFO 回归：固定信道 6/6、扫描 4/4；300 µs 驻留，CH38 +175 kHz、CH39 −200 kHz 注入并补偿。上电首个时钟 XPM 模型给出复位未知警告，后续复位完成并通过计数检查。
@@ -31,12 +31,12 @@
 ## 如何判定达标
 
 - **时间：** 初始有效驻留 10 ms/信道。切换时间从关闭旧 IQ 到允许新 IQ 进入解调器，分别统计每个跳转的 P50/P95/P99/最大值；帧尾等待和失败次数另列。P99 ≤100 µs 是目标，非实测。通过可控发包相对开门时刻的偏移验证首包可靠性，不能只看锁定位。
-- **丢包：** [包队列](BTLE/verilog/pluto/btle_packet_queue.v)共用序号，队满丢新帧仍递增。先按全局序号检查连续性，再分信道统计。停止并排空后，核对 FPGA 好帧、写入 PCAP、主动过滤与明确丢弃，序号缺口不重复计损。另用已知发包计数测空口覆盖率，区分离频错过与驻留期漏收。
+- **丢包：** 包队列（`BTLE/verilog/pluto/btle_packet_queue.v`）共用序号，队满丢新帧仍递增。先按全局序号检查连续性，再分信道统计。停止并排空后，核对 FPGA 好帧、写入 PCAP、主动过滤与明确丢弃，序号缺口不重复计损。另用已知发包计数测空口覆盖率，区分离频错过与驻留期漏收。
 - **资源：** B3 已用 12,535/17,600 LUT、21,479/35,200 FF；WNS +1.021 ns、WHS +0.011 ns。此前 SPI 50–100 LUT 只是估算。分别报告独立 SPI 综合结果和整机布线后增量，复查 SPI 外部 I/O 约束、CDC 与保持时间。
 - **回退：** 不覆盖原 B3 产物。扫描故障先关闭 IQ，安全释放 SPI、恢复 PS 配置；若恢复无法确认则保持停机并报告错误，不继续输出错误标记的数据。
 
 ## 实现入口
 
-- PL：[接收顶层](BTLE/verilog/pluto/btle_rx_pluto_top.v)、[帧握手](BTLE/verilog/pluto/btle_rx_capture.v)、[AXI 寄存器](BTLE/verilog/pluto/btle_rx_axi.v)、[板级构建](BTLE/fpga/pluto/nano/README.md)。
-- PS 与主机：[IIO 驱动](BTLE/firmware/pluto/iio/ble_adv_rx.c)、[原生记录转换](host/pluto.py)、[序号统计](host/capture.py)、[Wireshark 接口](host/extcap.py)。
-- 后续独立支线：[HR Follow 单连接跟踪](fpga/link/README.md)已通过 RTL 到 Wireshark 的联合仿真；宽带多信道并行另行评估。
+- PL：接收顶层（`BTLE/verilog/pluto/btle_rx_pluto_top.v`）、帧握手（`BTLE/verilog/pluto/btle_rx_capture.v`）、AXI 寄存器（`BTLE/verilog/pluto/btle_rx_axi.v`）、板级构建（`BTLE/fpga/pluto/nano/README.md`）。
+- PS 与主机：IIO 驱动（`BTLE/firmware/pluto/iio/ble_adv_rx.c`）、[原生记录转换](../host/pluto.py)、[序号统计](../host/capture.py)、[Wireshark 接口](../host/extcap.py)。
+- 后续独立支线：[HR Follow 单连接跟踪](../fpga/link/README.md)已通过 RTL 到 Wireshark 的联合仿真；宽带多信道并行另行评估。

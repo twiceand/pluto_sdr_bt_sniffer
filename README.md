@@ -1,10 +1,26 @@
-# PlutoSDR · BTLE 广播接收移植
+# PlutoSDR NANO · BLE Sniffer
 
-[BLE Core 5.4 规范对照：协议层、版本、Profile、实测证据与缺口](BLE_SPEC_COMPARISON.md)
+在 Zynq FPGA 上接收 BLE，使用 USB IIO 将数据包送入 Wireshark。支持固定信道、三广播信道分时扫描，以及指定 Zephyr 心率板的单条未加密连接跟踪（LE 1M / 2M）。无需硬件即可回放仿真样例。
 
-[NANO SPI 与 ADC IQ 联调](fpga/spi_iq/README.md) · [FPGA 跳频 Roadmap](FPGA_SCAN_ROADMAP.md) · [FPGA 自主跳频扫描 CH37/38/39](FPGA_SCAN.md) · [扫描版 RTL、寄存器与测试](fpga/scan/README.md)（独立构建）。
+## 从哪里开始
 
-> **PlutoSDR NANO 用户请先看 [NANO 实机记录](NANO.md)。** NANO 使用 XC7Z010-CLG400。下方标准 Pluto 方案及 `build/pluto-iio/pluto.frm` 使用 CLG225，引脚分配不同，禁止给 NANO 加载。连接时显示的 Rev.B 来自固件，无法据此选择 FPGA 镜像。
+以下命令和文档中的本地路径均以 `samples/bluetooth/sniffer/pluto_sdr` 为工作目录。Windows 主机使用 Python 3.12 x64；协议分析需要 TShark，图形界面使用 Wireshark。
+
+| 目标 | 入口 |
+|---|---|
+| 离线查看 | 用 Wireshark 打开 [AXI 接收示例](examples/iio.pcap)；[更多样例](examples/)来自仿真，不是实机流量。 |
+| 安装主机环境 | 运行 [setup.ps1](setup.ps1)，再运行 [install_extcap.ps1](install_extcap.ps1)。进入 [PlutoSDR_BLE 配置](wireshark/PlutoSDR_BLE/)查看。 |
+| 构建硬件 | 先按[源码恢复说明](docs/PORT.md)从 [BTLE 增量包](deps/btle-pluto.bundle)恢复依赖，再按板型选择下方工程。 |
+| 实时连接跟踪 | 按 [HR Follow](fpga/link/README.md) 加载匹配的 FPGA 和驱动，启动抓包后再连接心率板。普通 Auto Scan 只接收广播信道。 |
+| 开发与验证 | [主机接收与协议统计](host/) · [构建与验收脚本](scripts/) · [回归测试](tests/) · [Wireshark 插件](wireshark/) |
+
+本仓库不包含实机抓包、构建目录、Python 虚拟环境、恢复后的 BTLE 工作树或可直接烧录的固件。文档中的本机实测路径用于定位实验记录，不能当作下载链接。
+
+[BLE Core 5.4 规范对照：协议层、版本、Profile、实测证据与缺口](docs/BLE_SPEC_COMPARISON.md)
+
+[NANO SPI 与 ADC IQ 联调](fpga/spi_iq/README.md) · [FPGA 跳频 Roadmap](docs/FPGA_SCAN_ROADMAP.md) · [FPGA 自主跳频扫描 CH37/38/39](docs/FPGA_SCAN.md) · [扫描版 RTL、寄存器与测试](fpga/scan/README.md)（独立构建）。
+
+> **PlutoSDR NANO 用户请先看 [NANO 实机记录](docs/NANO.md)。** NANO 使用 XC7Z010-CLG400。下方标准 Pluto 方案及 `build/pluto-iio/pluto.frm` 使用 CLG225，引脚分配不同，禁止给 NANO 加载。连接时显示的 Rev.B 来自固件，无法据此选择 FPGA 镜像。
 
 ## Wireshark：固定信道、自动扫描与心率板连接跟踪
 
@@ -64,7 +80,7 @@ Wireshark 显示过滤器：`btle.advertising_header.pdu_type == 5`（请求）�
 
 ## 在这台 NANO 上接收
 
-已通过 RAM 临时加载和实机接收测试。保持供电时，在本目录运行以下命令。若断电重启，先按 [NANO 说明](NANO.md) 重新临时加载。不要向设备存储盘写镜像。
+已通过 RAM 临时加载和实机接收测试。保持供电时，在本目录运行以下命令。若断电重启，先按 [NANO 说明](docs/NANO.md) 重新临时加载。不要向设备存储盘写镜像。
 
 ```powershell
 . .\activate.ps1
@@ -72,13 +88,13 @@ python doctor.py --ble
 python -B scripts/check_live.py --seconds 5
 ```
 
-第三条按 37、38、39 顺序各接收约 5 秒，使用 TShark 和 Mergecap 复核并合并到 `build\nano-air-时间\nano-ble.pcap`。三段时间不重叠。单信道长时间接收请看 [NANO 说明](NANO.md)。此版本的 `doctor.py --rx` 原始 IQ DMA 会超时，BLE 接收走独立的 FPGA 队列。
+第三条按 37、38、39 顺序各接收约 5 秒，使用 TShark 和 Mergecap 复核并合并到 `build\nano-air-时间\nano-ble.pcap`。三段时间不重叠。单信道长时间接收请看 [NANO 说明](docs/NANO.md)。此版本的 `doctor.py --rx` 原始 IQ DMA 会超时，BLE 接收走独立的 FPGA 队列。
 
 ## 标准 ADALM-PLUTO
 
 本目录针对 ADALM-PLUTO Rev.B / Z7010、plutosdr-fw v0.39 和 BLE LE 1M。FPGA 从 AD936x 的 RX 数据通路提取广播包，经 AXI-Lite 寄存器队列交给 Linux。Windows 通过 USB IIO 接收记录，独立检查长度与 CRC，然后输出 Wireshark PCAP。只有接收功能接入了此移植。
 
-**标准 CLG225 方案只做了离线验证。** 早期定制镜像曾出现启动失败。见 [板级构建说明](BTLE/fpga/pluto/README.md) 和 [恢复记录](BTLE/fpga/pluto/restore_runbook.md)。
+**标准 CLG225 方案只做了离线验证。** 早期定制镜像曾出现启动失败。见 板级构建说明（`BTLE/fpga/pluto/README.md`） 和 恢复记录（`BTLE/fpga/pluto/restore_runbook.md`）。
 
 ## 先看接收结果
 
@@ -96,11 +112,11 @@ python -m host.capture --ndjson examples/parallel.ndjson -o replay.pcap
 .\verify.ps1
 ```
 
-`verify.ps1` 运行 Python 测试、Vivado 2026.1 XSim、TShark、RTL 来源和 IIO 固件内容校验。可用 `-SkipRtl` 复查已生成的仿真记录。每次结果写入新的 `build/check-*`。更多证据见 [移植记录](PORT.md)。
+`verify.ps1` 运行 Python 测试、Vivado 2026.1 XSim、TShark、RTL 来源和 IIO 固件内容校验。可用 `-SkipRtl` 复查已生成的仿真记录。每次结果写入新的 `build/check-*`。更多证据见 [移植记录](docs/PORT.md)。
 
 ## 板端与上位机
 
-1. USB IIO 候选为 [build/pluto-iio/pluto.frm](build/pluto-iio/pluto.frm)，[内容清单](build/pluto-iio/verification.json)。构建使用独立的 WSL 临时内核目录，不修改原固件树，不生成 boot.frm。Linux 内建 [ble-adv-rx 驱动](BTLE/firmware/pluto/iio/README.md)。驱动与旧的 UIO 服务独占同一片 AXI 寄存器，不能共同绑定。
+1. USB IIO 候选为 `build/pluto-iio/pluto.frm`，内容清单（`build/pluto-iio/verification.json`）。构建使用独立的 WSL 临时内核目录，不修改原固件树，不生成 boot.frm。Linux 内建 ble-adv-rx 驱动（`BTLE/firmware/pluto/iio/README.md`）。驱动与旧的 UIO 服务独占同一片 AXI 寄存器，不能共同绑定。
 2. 在板卡已独立确认加载对应 bitstream、时钟工作且 ADC 初始化正常后运行以下命令。第一行仅检查节点和记录宽度。第二行会配置接收，启动缓冲区时 FPGA 发生寄存器访问。若 bitstream 错误或时钟缺失，访问 AXI 可能挂起。不要根据设备名称单独判断兼容。
 
 ```powershell

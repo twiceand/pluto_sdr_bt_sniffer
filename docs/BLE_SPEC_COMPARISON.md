@@ -8,7 +8,7 @@
 
 ## 1. 实测证据
 
-见 [NANO 验收记录](NANO.md)、[连接版构建与测试](fpga/link/README.md)。本地文件 `build/hr-link-1798654847388006800.pcapng` 未入库。62 秒内手机成功重连 7 次，SDR 收到 3 次目标请求，3 次都跟到 ATT。未捕获的 4 次不能计入跟踪成功数。
+见 [NANO 验收记录](NANO.md)、[连接版构建与测试](../fpga/link/README.md)。本地文件 `build/hr-link-1798654847388006800.pcapng` 未入库。62 秒内手机成功重连 7 次，SDR 收到 3 次目标请求，3 次都跟到 ATT。未捕获的 4 次不能计入跟踪成功数。
 
 | 观察项 | 结果 | 核查方法 |
 |---|---|---|
@@ -22,7 +22,7 @@
 
 ## 2. 物理层、广播与链路层
 
-依据 Core Vol 6 [Part A：PHY](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/low-energy-controller/physical-layer-specification.html)、[Part B：LL](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/low-energy-controller/link-layer-specification.html) §§2.3、2.4、4.5、5。实现见 [接收核适配](fpga/link/build_link.py)、[连接跟踪器](fpga/link/rtl/link_tracker.v)、[选频器](fpga/link/rtl/link_csa.v) 和 [主机重组](host/link.py)。
+依据 Core Vol 6 [Part A：PHY](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/low-energy-controller/physical-layer-specification.html)、[Part B：LL](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/low-energy-controller/link-layer-specification.html) §§2.3、2.4、4.5、5。实现见 [接收核适配](../fpga/link/build_link.py)、[连接跟踪器](../fpga/link/rtl/link_tracker.v)、[选频器](../fpga/link/rtl/link_csa.v) 和 [主机重组](../host/link.py)。
 
 | 功能 | 当前边界 |
 |---|---|
@@ -49,7 +49,7 @@
 
 ## 3. Host 协议与 Profile
 
-依据 Core Vol 3 Part A（L2CAP）、C（GAP）、[F（ATT）](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/host/attribute-protocol--att-.html)、[G（GATT）](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/host/generic-attribute-profile--gatt-.html)、H（SMP）。[PCAPNG 封装](ble_pcap.py)保留原始 LL 字节，Wireshark 负责上层解析，[Lua 插件](wireshark/pluto_ble.lua)补充实验板属性。HCI 是主机与控制器间的接口，不是空口 PDU。
+依据 Core Vol 3 Part A（L2CAP）、C（GAP）、[F（ATT）](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/host/attribute-protocol--att-.html)、[G（GATT）](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/host/generic-attribute-profile--gatt-.html)、H（SMP）。[PCAPNG 封装](../ble_pcap.py)保留原始 LL 字节，Wireshark 负责上层解析，[Lua 插件](../wireshark/pluto_ble.lua)补充实验板属性。HCI 是主机与控制器间的接口，不是空口 PDU。
 
 | 协议 | 支持证据 |
 |---|---|
@@ -114,4 +114,4 @@ $t = 'C:/Program Files/Wireshark/tshark.exe'
 & $t -n -r $f -Y 'btle.advertising_address == fb:95:41:d4:32:26 && btle.advertising_header.pdu_type in {0,5}' -T fields -e btle.advertising_header.pdu_type -e btle.advertising_header.ch_sel | Group-Object
 ~~~
 
-离线结果 FILE_LAYERS_PASS 不替代实机 LIVE_HR_FOLLOW_PASS。复测流程见[连接版说明](fpga/link/README.md)，属性解析用例见 [test_gatt.py](tests/test_gatt.py)。
+离线结果 FILE_LAYERS_PASS 不替代实机 LIVE_HR_FOLLOW_PASS。复测流程见[连接版说明](../fpga/link/README.md)，属性解析用例见 [test_gatt.py](../tests/test_gatt.py)。

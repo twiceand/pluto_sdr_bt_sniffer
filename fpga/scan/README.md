@@ -51,11 +51,11 @@ fault：1 缺少 Profile 或配置非法；2 SPI 冲突；3 调谐或锁定失�
 
 板端 scan_stream_v2 接口在 IIO 缓冲开启后由内核线程校准并召回 RX Profile，锁定 SPI0 后持续传输完整的 64 字节记录；只用单次 scan_test 读不到包流。固定模式在支持 fixed_stream_v2 时用单信道位和零驻留时间进入普通固定 RX，不周期性重新调谐。扫描模式非零驻留，使用全局序号与会话内单调时钟。驱动将新的 scan_stream_id 写入第一条零长度 S5RX 标记；主机匹配标记后才开始解码。退出时由板端恢复 LO 与档内容，避免 Windows 直接终止 Extcap 后残留 Fast Lock。抓包时不要并发打开同一块板或修改射频参数。
 
-入口及测试命令见[主说明](../../README.md)，[实测记录](../../NANO.md)。当前 FPGA 不需改动；断电后须使用包含新模块的扫描版 RAM 脚本重新加载。
+入口及测试命令见[主说明](../../README.md)，[实测记录](../../docs/NANO.md)。当前 FPGA 不需改动；断电后须使用包含新模块的扫描版 RAM 脚本重新加载。
 
 ## 构建与验证
 
-在 pluto_sdr 根目录，沿用 [NANO 环境](../../NANO.md) 的 BTLE_HDL_ROOT、Vivado 和隔离内核。每个命令均需通过再继续。仅在相同板型、匹配内核、无其他接收客户端时上板。
+在 pluto_sdr 根目录，沿用 [NANO 环境](../../docs/NANO.md) 的 BTLE_HDL_ROOT、Vivado 和隔离内核。每个命令均需通过再继续。仅在相同板型、匹配内核、无其他接收客户端时上板。
 
 ~~~powershell
 .\.venv\Scripts\python.exe -B fpga/scan/build_scan.py --implement

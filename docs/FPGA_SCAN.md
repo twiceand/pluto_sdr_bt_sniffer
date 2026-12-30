@@ -27,7 +27,7 @@ PC Extcap → USB IIO → PS Linux ──AXI──→ 配置影子寄存器 / ST
 
 ## 2. 射频与 SPI 所有权
 
-[板级映射](BTLE/fpga/pluto/nano/README.md)：PS SPI0 经 EMIO 到 CSN/CLK/MOSI/MISO（Y19/W20/V20/Y18）。在生成顶层的源模板或构建脚本接入仲裁，不修改临时 Vivado 工程。不依赖未确认的 CTRL_IN 引脚。
+板级映射（`BTLE/fpga/pluto/nano/README.md`）：PS SPI0 经 EMIO 到 CSN/CLK/MOSI/MISO（Y19/W20/V20/Y18）。在生成顶层的源模板或构建脚本接入仲裁，不修改临时 Vivado 工程。不依赖未确认的 CTRL_IN 引脚。
 
 | 表索引 | BLE 信道 / 去白化编号 | RX LO | 初始有效驻留 |
 |---|---:|---:|---:|
@@ -58,12 +58,12 @@ PC Extcap → USB IIO → PS Linux ──AXI──→ 配置影子寄存器 / ST
 
 ## 4. 数据完整性与软件接口
 
-- [接收顶层](BTLE/verilog/pluto/btle_rx_pluto_top.v)已有 IQ 清理和包队列清理两条路径。当前 retune_clr 只在特定停机半帧条件触发，不能充当每跳无条件排空。新增扫描排空握手，不触发 queue_clear_req，不重置全局 tick 或包序号。
-- [接收状态机](BTLE/verilog/pluto/btle_rx_capture.v)在帧被接受时绑定信道、epoch 和命中时间；保持 frame_ready 至 frame_ack。复用双相位核，不按新 LO 重标旧包。
-- [AXI 控制](BTLE/verilog/pluto/btle_rx_axi.v)新增能力位、模式、信道掩码、驻留、稳定等待、超时、表有效位、启动/停止、所有权、当前信道、epoch、每信道有效时长、切换次数及错误计数。地址待核对现有映射。运行中参数写入影子表，停机后提交。
-- [Linux 驱动](BTLE/firmware/pluto/iio/ble_adv_rx.c)一次开启 IIO 缓冲，扫描期间不反复停启。保持固定模式的忙保护，增加扫描独占与退出清理。USB 断开时驱动发 STOP，不能依赖 PC 执行恢复。
-- [主机解包](host/pluto.py)目前拒绝非当前信道记录。扫描模式按每条原生记录的信道校验使能集合，保留 epoch 用于诊断；校验序号时按实际队列序号域统计，不能将全局序号按信道分拆后误报缺包。整次会话共享时间原点。
-- [Extcap](host/extcap.py)仅在板端报告支持时开放 Auto Scan，保留固定 CH37/38/39。扫描模式下 PC 只下发配置和接收包，不逐跳写 LO。
+- 接收顶层（`BTLE/verilog/pluto/btle_rx_pluto_top.v`）已有 IQ 清理和包队列清理两条路径。当前 retune_clr 只在特定停机半帧条件触发，不能充当每跳无条件排空。新增扫描排空握手，不触发 queue_clear_req，不重置全局 tick 或包序号。
+- 接收状态机（`BTLE/verilog/pluto/btle_rx_capture.v`）在帧被接受时绑定信道、epoch 和命中时间；保持 frame_ready 至 frame_ack。复用双相位核，不按新 LO 重标旧包。
+- AXI 控制（`BTLE/verilog/pluto/btle_rx_axi.v`）新增能力位、模式、信道掩码、驻留、稳定等待、超时、表有效位、启动/停止、所有权、当前信道、epoch、每信道有效时长、切换次数及错误计数。地址待核对现有映射。运行中参数写入影子表，停机后提交。
+- Linux 驱动（`BTLE/firmware/pluto/iio/ble_adv_rx.c`）一次开启 IIO 缓冲，扫描期间不反复停启。保持固定模式的忙保护，增加扫描独占与退出清理。USB 断开时驱动发 STOP，不能依赖 PC 执行恢复。
+- [主机解包](../host/pluto.py)目前拒绝非当前信道记录。扫描模式按每条原生记录的信道校验使能集合，保留 epoch 用于诊断；校验序号时按实际队列序号域统计，不能将全局序号按信道分拆后误报缺包。整次会话共享时间原点。
+- [Extcap](../host/extcap.py)仅在板端报告支持时开放 Auto Scan，保留固定 CH37/38/39。扫描模式下 PC 只下发配置和接收包，不逐跳写 LO。
 
 ## 5. 实现顺序与验收
 

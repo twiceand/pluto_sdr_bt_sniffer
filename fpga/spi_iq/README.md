@@ -1,6 +1,6 @@
 # NANO：先通 SPI，再读 ADC IQ
 
-此分支只验证 PL 控制和 RX 原始采样，不执行跳频。适用于已核验的 CLG400 板和隔离内核；测试产物在 build/nano-spi-iq-r3，与原 [B3](../../NANO.md) 分开。早期 nano-spi-iq 和 nano-spi-iq-r2 测试目录均不是加载源。不要写入 Flash。不要给正在运行的 B3 热换 PL。
+此分支只验证 PL 控制和 RX 原始采样，不执行跳频。适用于已核验的 CLG400 板和隔离内核；测试产物在 build/nano-spi-iq-r3，与原 [B3](../../docs/NANO.md) 分开。早期 nano-spi-iq 和 nano-spi-iq-r2 测试目录均不是加载源。不要写入 Flash。不要给正在运行的 B3 热换 PL。
 
 ## 首次上板
 
@@ -28,7 +28,7 @@
 
 ## 重新构建
 
-先按 [NANO 构建说明](../../BTLE/fpga/pluto/nano/README.md) 准备 ADI HDL，令 BTLE_HDL_ROOT 指向封装好的 v0.39 副本。以下在工程根目录执行，保留短路径 Vivado 临时目录直到审核结束。
+先按 NANO 构建说明（`BTLE/fpga/pluto/nano/README.md`） 准备 ADI HDL，令 BTLE_HDL_ROOT 指向封装好的 v0.39 副本。以下在工程根目录执行，保留短路径 Vivado 临时目录直到审核结束。
 
 ~~~powershell
 .\.venv\Scripts\python.exe -B fpga/spi_iq/build_probe.py --implement

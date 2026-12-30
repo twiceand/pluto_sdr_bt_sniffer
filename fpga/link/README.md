@@ -10,7 +10,7 @@
 
 ## 复现步骤
 
-在 pluto_sdr 目录使用当前 Python 环境和 [NANO 构建依赖](../../NANO.md)。设置 BTLE_HDL_ROOT 为已封装的 ADI v0.39 HDL 临时副本。不能混装 CLG225 或 S5 模块；唯一加载目标是 build/nano-link-v2。旧的 build/nano-link 是分片尾包修正前的开发产物，禁止加载。
+在 pluto_sdr 目录使用当前 Python 环境和 [NANO 构建依赖](../../docs/NANO.md)。设置 BTLE_HDL_ROOT 为已封装的 ADI v0.39 HDL 临时副本。不能混装 CLG225 或 S5 模块；唯一加载目标是 build/nano-link-v2。旧的 build/nano-link 是分片尾包修正前的开发产物，禁止加载。
 
 ~~~powershell
 .\fpga\link\test.ps1
@@ -45,14 +45,14 @@ wsl.exe -d Ubuntu --exec bash scripts/build_nano_ram_driver.sh --link
 
 ## 构建标识与时序
 
-2026-12-31，修复版 bitstream SHA-256 为 `b2d30acdd26c49cf0c8192a32623125406d71cb403adb5b69809f9a1a7f00d8f`。配套 ARM 模块 SHA-256 为 `7eff669f0b1fb83e69665402ac67bdeb7bb9b5cdaab4cc0df4163eb3ab249dc1`。内部布线后 WNS +1.276 ns、WHS +0.009 ns，使用 10,221 LUT（58.07%）、16,775 FF（47.66%）、5.5 BRAM、49 DSP。审核核对 108 个 PS 和 35 个 PL 引脚；66 个原有 DMA Critical 端点全部匹配，无新增，路径最小余量 +6.941 ns。[校验清单](../../build/nano-link-v2/verified.json)。板级射频建立保持、真实锁定稳定时间、丢帧率仍需实测。
+2026-12-31，修复版 bitstream SHA-256 为 `b2d30acdd26c49cf0c8192a32623125406d71cb403adb5b69809f9a1a7f00d8f`。配套 ARM 模块 SHA-256 为 `7eff669f0b1fb83e69665402ac67bdeb7bb9b5cdaab4cc0df4163eb3ab249dc1`。内部布线后 WNS +1.276 ns、WHS +0.009 ns，使用 10,221 LUT（58.07%）、16,775 FF（47.66%）、5.5 BRAM、49 DSP。审核核对 108 个 PS 和 35 个 PL 引脚；66 个原有 DMA Critical 端点全部匹配，无新增，路径最小余量 +6.941 ns。校验清单（`build/nano-link-v2/verified.json`）。板级射频建立保持、真实锁定稳定时间、丢帧率仍需实测。
 
 计划信道随 toggle 送到 AXI 域，先等待关门和计算完成，再等待 15 个 AXI 周期，最后执行档加载与锁定检测。多位计划总线有 CDC-6 提示，不能将各位同步器当作独立有效信号。原有阶跃字、广播档和 RSSI 邮箱也按时序握手使用。额外假设是配置与计划值在调谐期间保持稳定；失锁、异常停止需单独做板测。
 
 ## 验证证据
 
-- [NANO 空口实测](../../NANO.md)：已安装的 HR Follow 接口在 62 秒内捕获 3 个目标 CONNECT_IND，全部跟到 LL、L2CAP 和 ATT（共 16 帧通知）。[实测文件](../../build/hr-link-1798654847388006800.pcapng) 从第 180 帧查看，显示过滤器 `btle.advertising_header.pdu_type == 5 || btle.control_opcode || btatt`。如果只用 `btle.advertising_address` 过滤，数据信道帧没有该字段，会被隐藏。
+- [NANO 空口实测](../../docs/NANO.md)：已安装的 HR Follow 接口在 62 秒内捕获 3 个目标 CONNECT_IND，全部跟到 LL、L2CAP 和 ATT（共 16 帧通知）。实测文件（`build/hr-link-1798654847388006800.pcapng`） 从第 180 帧查看，显示过滤器 `btle.advertising_header.pdu_type == 5 || btle.control_opcode || btatt`。如果只用 `btle.advertising_address` 过滤，数据信道帧没有该字段，会被隐藏。
 
 - XSim：1,596 组选频输入；窗口、计数回绕、map、连接参数、PHY 更新、加密回退以及动态档加载。另用 nRF 实验室历史数据对照参考算法：同一 AA 的 9,083 条记录、1,513 个事件覆盖 37 个信道，选频不符为 0；按该连接的 CRCInit 对 9,083 条记录逐帧复算 CRC，转换 nRF RXCRC 位序后全部一致。此为对照，不是 SDR 实测。
-- [主场景仿真 PCAPNG](../../build/sim-link-20261231-014308-923114.pcapng)：真实 RTL、XPM FIFO、AXI 数据槽，射频与 USB 用模型替代。CH38 建连 → CH15 事件 0 → CH26 事件 1 → CH36 事件 2，切换 2M 并终止回扫。12 槽重组为 6 帧，TShark 识别 3 个 LL Control、2 个 CID 4 上的 ATT 通知，0 个畸形帧。
-- [边界仿真](../../build/sim-edge-20261231-014832-349619.pcapng)：CSA1 稀疏图、重复 CH0、空 PDU、1M 和 2M 长包；18 槽重组为 6 帧。255 字节载荷用于验证槽容量边界，不代表对端已协商该数据长度。硬件验证必须以带真实广播和数据的 LIVE_HR_FOLLOW_PASS 为准，FILE_LAYERS_PASS 不算。
+- 主场景仿真 PCAPNG（`build/sim-link-20261231-014308-923114.pcapng`）：真实 RTL、XPM FIFO、AXI 数据槽，射频与 USB 用模型替代。CH38 建连 → CH15 事件 0 → CH26 事件 1 → CH36 事件 2，切换 2M 并终止回扫。12 槽重组为 6 帧，TShark 识别 3 个 LL Control、2 个 CID 4 上的 ATT 通知，0 个畸形帧。
+- 边界仿真（`build/sim-edge-20261231-014832-349619.pcapng`）：CSA1 稀疏图、重复 CH0、空 PDU、1M 和 2M 长包；18 槽重组为 6 帧。255 字节载荷用于验证槽容量边界，不代表对端已协商该数据长度。硬件验证必须以带真实广播和数据的 LIVE_HR_FOLLOW_PASS 为准，FILE_LAYERS_PASS 不算。

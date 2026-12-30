@@ -1,6 +1,11 @@
 .venv/
 __pycache__/
 captures/
-build/
+/build*/
+/*.pcap
+/*.pcapng
+/*.iq
+/*.bit
+/*.ko
 /BTLE/
 *.pb
