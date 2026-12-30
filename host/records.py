@@ -10,7 +10,8 @@ DATA, STATUS, RX_BAD_CRC = 1, 2, 3
 CHANNELS = (37, 38, 39)
 ADV_TYPES = {0: "ADV_IND", 1: "ADV_DIRECT_IND", 2: "ADV_NONCONN_IND",
              4: "SCAN_RSP", 6: "ADV_SCAN_IND"}
-REQUEST_LENGTHS = {3: 12, 5: 34}  # SCAN_REQ, CONNECT_IND on the same primary channels
+SCAN_REQ, CONNECT_IND = 3, 5
+REQUEST_LENGTHS = {SCAN_REQ: 12, CONNECT_IND: 34}
 
 
 def crc24(pdu: bytes) -> bytes:
@@ -80,8 +81,19 @@ class Record:
 
     def describe(self):
         address = self.data[2:8][::-1].hex(":")
-        if self.pdu_type in REQUEST_LENGTHS:
-            return f"CH{self.channel} " + ("SCAN_REQ" if self.pdu_type == 3 else "CONNECT_IND")
+        if self.pdu_type == CONNECT_IND:
+            # The over-air AA of this packet is still the advertising AA.
+            # LLData starts after Header + InitA + AdvA.
+            advertiser = self.data[8:14][::-1].hex(":")
+            aa = int.from_bytes(self.data[14:18], "little")
+            crc_init = int.from_bytes(self.data[18:21], "little")
+            interval = int.from_bytes(self.data[24:26], "little")
+            return (f"CH{self.channel} CONNECT_IND {address} -> {advertiser} "
+                    f"AA=0x{aa:08x} CRCInit=0x{crc_init:06x} interval={interval * 1.25:g}ms "
+                    f"ChM={self.data[30:35].hex()} hop={self.data[35] & 31} "
+                    f"ChSel={(self.data[0] >> 5) & 1}")
+        if self.pdu_type == SCAN_REQ:
+            return f"CH{self.channel} SCAN_REQ"
         # ADV_DIRECT_IND contains TargetA in place of AdvData.
         name = "" if self.pdu_type == 1 else local_name(self.packet[8:-3])
         return f"CH{self.channel} {address} {ADV_TYPES[self.pdu_type]} name={name!r}"

@@ -10,7 +10,7 @@ import time
 
 from ble_pcap import PcapWriter
 from .ndjson import ndjson_records
-from .records import CHANNELS, RECORD, REQUEST_LENGTHS, STATUS, Record
+from .records import CHANNELS, CONNECT_IND, RECORD, SCAN_REQ, STATUS, Record
 
 
 TICK_NS = 10  # Normalized host time base. Native Pluto ticks use 16 MHz.
@@ -26,6 +26,7 @@ class Stats:
     gaps: int = 0
     reordered: int = 0
     filtered_requests: int = 0
+    connect_ind: int = 0
     expected: int | None = 0
 
     def accept(self, record, error, binary):
@@ -51,9 +52,9 @@ class Stats:
         if error == "crc":
             self.bad_crc += 1
             return False
-        # Both types consume an FPGA queue sequence number. Keep the PCAP
-        # scoped to advertising and scan responses, while preserving continuity.
-        if record.pdu_type in REQUEST_LENGTHS:
+        # Consume both request types in sequence order, but retain CONNECT_IND
+        # so Wireshark can establish the link context from its original bytes.
+        if record.pdu_type == SCAN_REQ:
             self.filtered_requests += 1
             return False
         return True
@@ -85,6 +86,8 @@ def capture(records, writer, *, live, quiet, stats, binary):
     def emit(record, stamp):
         writer.write(record.packet, record.channel, stamp)
         stats[record.channel].packets += 1
+        if record.pdu_type == CONNECT_IND:
+            stats[record.channel].connect_ind += 1
         if live:
             writer.flush()
         if not quiet:
@@ -171,7 +174,7 @@ def main(argv=None):
     for channel, s in stats.items():
         details = f" drops={s.drops} gaps={s.gaps} reordered={s.reordered}" if binary and not auto else ""
         print(f"CH{channel} packets={s.packets} status={s.status} bad_crc={s.bad_crc}"
-              f" invalid={s.invalid}{details} filtered_requests={s.filtered_requests}")
+              f" invalid={s.invalid}{details} filtered_requests={s.filtered_requests} connect_ind={s.connect_ind}")
     if unknown:
         print(f"invalid_channel={unknown}")
     return 0

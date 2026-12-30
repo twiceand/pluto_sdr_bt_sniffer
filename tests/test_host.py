@@ -99,7 +99,7 @@ class HostTests(unittest.TestCase):
         self.assertEqual(read_pcap(self.pcap), [(50, 0, PACKETS[2])])
         self.assertNotEqual(self.replay().returncode, 0)
 
-    def test_requests_are_filtered_after_sequence_and_crc_checks(self):
+    def test_only_scan_req_filtered_after_sequence_and_crc_checks(self):
         scan = bytes([3, 12]) + bytes(range(12))
         connect = bytes([5, 34]) + bytes(range(34))
         self.binary.write_bytes(
@@ -108,9 +108,24 @@ class HostTests(unittest.TestCase):
             + frame(scan + b"\0\0\0", seq=3) + frame(seq=4))
         result = self.replay("--quiet")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("CH37 packets=2 status=0 bad_crc=1 invalid=0 drops=0 gaps=0 "
-                      "reordered=0 filtered_requests=2", result.stdout)
-        self.assertEqual(len(read_pcap(self.pcap)), 2)
+        self.assertIn("CH37 packets=3 status=0 bad_crc=1 invalid=0 drops=0 gaps=0 "
+                      "reordered=0 filtered_requests=1 connect_ind=1", result.stdout)
+        self.assertEqual(read_pcap(self.pcap)[1], (50, 0, connect + crc24(connect)))
+
+    def test_connect_ind_length_crc_and_summary(self):
+        connect = bytes.fromhex("e522 010203040506 112233445566 23d4b9d7 d327da "
+                                "02 0400 1800 0000 f401 ffffffff1f 2b")
+        good = connect + crc24(connect)
+        short = bytes([5, 33]) + connect[2:-1]
+        self.binary.write_bytes(frame(short + crc24(short), channel=38, seq=0) +
+                                frame(good[:-1] + bytes([good[-1] ^ 1]), channel=38, seq=1) +
+                                frame(good, channel=38, ticks=40, seq=2))
+        result = self.replay()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("CONNECT_IND 06:05:04:03:02:01 -> 66:55:44:33:22:11", result.stdout)
+        self.assertIn("AA=0xd7b9d423 CRCInit=0xda27d3 interval=30ms", result.stdout)
+        self.assertIn("CH38 packets=1 status=0 bad_crc=1 invalid=1", result.stdout)
+        self.assertEqual(read_pcap(self.pcap), [(400, 12, good)])
 
     def test_truncation(self):
         self.binary.write_bytes(frame()[:-1])
