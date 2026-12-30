@@ -6,7 +6,7 @@
 <title>BT Sniffer · 用 PlutoSDR NANO 在 Wireshark 里看见 BLE 跳频</title>
 <meta name="description" content="BT Sniffer 在 Zynq FPGA 上接收低功耗蓝牙信号，经 USB IIO 将数据包送入 Wireshark。探索真实跳频记录，下载仿真 PCAP，或用 PlutoSDR NANO 搭建接收链。">
 <meta name="theme-color" content="#f8faff">
-<link rel="stylesheet" href="assets/site.css">
+<link rel="stylesheet" href="assets/site.css?v=3">
 <script src="assets/trace.js" defer></script>
 </head>
 <body>
@@ -16,7 +16,7 @@
 </defs></svg>
 <header id="top"><nav class="wrap">
 <a class="brand" href="#top"><svg aria-hidden="true"><use href="#mark"/></svg>BT Sniffer</a>
-<a href="#specs">性能参数</a><a href="#trace">实测回放</a><a href="#modes">抓包模式</a><a href="#start">快速开始</a>
+<a href="#specs">性能参数</a><a href="#trace">实测回放</a><a href="#modes">抓包模式</a><a href="#architecture">系统架构</a><a href="#coverage">规范支持</a><a href="#start">快速开始</a>
 <a class="repo" href="https://github.com/twiceand/pluto_sdr_bt_sniffer"><svg aria-hidden="true"><use href="#git"/></svg>GitHub ↗</a>
 </nav></header>
 <main class="wrap">
@@ -80,8 +80,54 @@
 <a href="https://github.com/twiceand/pluto_sdr_bt_sniffer/tree/main/fpga/link">连接版工程 ↗</a></article>
 </div>
 </section>
+<section id="architecture" class="block">
+<div class="tag">ARCHITECTURE &nbsp; / &nbsp; 03</div>
+<div class="head"><h2>板上跟跳，电脑解包</h2><a href="architecture.html">打开交互架构图 ↗</a></div>
+<p>在 HR Follow 模式下，ARM 先校准 37 个数据信道。FPGA 收到目标设备的有效 CONNECT_IND 后，直接在板上安排下一次切频，不用等电脑通过 USB 回传指令。</p>
+<ol class="pipeline" aria-label="从射频接收到协议解析">
+<li><span>01 / RF</span><h3>AD9363</h3><p>接收 2.4 GHz 信号，将 IQ 采样送入 FPGA。</p></li>
+<li><span>02 / FPGA</span><h3>Zynq PL</h3><p>解调、去白化、校验 CRC，记录时间戳，按连接事件切频。</p></li>
+<li><span>03 / USB IIO</span><h3>ARM → Python</h3><p>板端通过 IIO 上传 64 字节数据槽。主机重组 LL 包，复核 CRC，写入 PCAPNG。</p></li>
+<li><span>04 / ANALYSIS</span><h3>Wireshark</h3><p>解析 LL、L2CAP 和 ATT。Lua 插件根据实验板的句柄表标注心率与电量。</p></li>
+</ol>
+</section>
+<section id="coverage" class="block">
+<div class="tag">BLUETOOTH LE &nbsp; / &nbsp; 04</div>
+<div class="head"><h2>BLE 规范支持范围</h2><a href="https://github.com/twiceand/pluto_sdr_bt_sniffer/blob/main/docs/BLE_SPEC_COMPARISON.md">完整规范对照与证据 ↗</a></div>
+<p>以 Bluetooth Core 5.4 为对照基准。实测双方都声明 5.4 版本，但这只说明对端版本，不代表 BT Sniffer 完整支持 5.4 或通过了 Bluetooth SIG 认证。</p>
+<table class="coverage" aria-label="HR Follow 各协议层的验证结果与限制">
+<thead><tr><th scope="col">协议层</th><th scope="col">已验证的能力</th><th scope="col">适用范围与限制</th></tr></thead>
+<tbody>
+<tr><th scope="row">PHY / GAP</th><td><b>实测</b>LE 1M、2M，传统广播、扫描响应和设备名。CH37–39 分时扫描。</td><td>不能同时接收 40 个信道。不支持 LE Coded、扩展广播、周期广播、PAwR 或 CTE 测向。</td></tr>
+<tr><th scope="row">LL 建连与跳频</th><td><b>实测</b>从 CONNECT_IND 跟入单条未加密连接，使用 CSA #2，覆盖 CH0–36。<br><b class="sim">仿真</b>CSA #1。</td><td>只跟踪指定 Zephyr 心率板，不能中途接入。加密启动即回扫。当前仅依据请求的 ChSel 选算法，与前序广播不一致时可能选错。</td></tr>
+<tr><th scope="row">LL 控制</th><td><b>实测</b>特性与版本交换、长度协商、对称 PHY 切换、连接终止。<br><b class="sim">仿真</b>连接参数和信道图按 Instant 更新。</td><td>长度协商不等于长包实测。本次空口最大 LL Length 为 27 字节，尚未验证 251 字节有效载荷。方向为推断值。</td></tr>
+<tr><th scope="row">L2CAP / ATT</th><td><b>实测</b>固定 CID 0x0004 上的 Read By Type、Read Blob 和 Notification。</td><td>跨 LL 分片由 Wireshark 重组，未单独验收。LE CoC、EATT、Write 和 Indication 未在本轮空口验证。</td></tr>
+<tr><th scope="row">GATT 服务</th><td><b>实测</b>心率和电量通知各 8 帧。插件为实验固件映射 5 个服务、16 个属性。</td><td>句柄表不是自动服务发现。更换固件需重新核对，也不代表完整 Profile 一致性。</td></tr>
+<tr><th scope="row">SMP / 安全</th><td><b class="parser">仅解析</b>Wireshark 提供 SMP 解析入口，本轮没有 SMP 样本。</td><td>未验证完整配对流程，不持续跟踪密文，不支持多连接或等时流。</td></tr>
+</tbody></table>
+<details><summary>按 Core 版本查看覆盖范围 · 4.0 至 6.0+</summary>
+<p>以下按功能归类，不是逐版本互操作测试。未验证表示缺少测试证据，不等于不支持。</p>
+<dl class="versions">
+<div><dt>4.0 / 4.1</dt><dd>传统广播、单条未加密 ACL、基础 ATT/GATT；连接参数协商和 LE CoC 未完整验证。</dd></div>
+<div><dt>4.2</dt><dd>观察到 DLE 长度协商；长包与 LE Secure Connections 全流程未验收。</dd></div>
+<div><dt>5.0</dt><dd>实测 LE 2M 与 CSA #2；不跟踪 Coded PHY、扩展广播或周期广播。</dd></div>
+<div><dt>5.1</dt><dd>局部 GATT 属性映射；无完整缓存一致性管理或测向。</dd></div>
+<div><dt>5.2</dt><dd>EATT 与 LE 功率控制未专项验证；不跟踪 CIS、BIS 或 ISOAL。</dd></div>
+<div><dt>5.3</dt><dd>未实现 Connection Subrating 调度。</dd></div>
+<div><dt>5.4</dt><dd>实测两个声明 5.4 的端点建立常规连接；无 PAwR 或加密广播数据专项支持。</dd></div>
+<div><dt>6.0+</dt><dd>尚未评估版本覆盖范围，未实现 Channel Sounding。</dd></div>
+</dl></details>
+<details><summary>查看实验板的 5 个 GATT 服务与 UUID</summary>
+<dl class="versions">
+<div><dt>0x1801</dt><dd>Generic Attribute · 服务变更、CCCD、客户端特性、数据库哈希</dd></div>
+<div><dt>0x1800</dt><dd>Generic Access · 设备名、外观、首选连接参数</dd></div>
+<div><dt>0x180F</dt><dd>Battery · 电量、CCCD、表示格式</dd></div>
+<div><dt>0x180A</dt><dd>Device Information · 型号、厂商字符串</dd></div>
+<div><dt>0x180D</dt><dd>Heart Rate · 心率、CCCD、佩戴位置、控制点</dd></div>
+</dl></details>
+</section>
 <section id="start" class="block">
-<div class="tag">QUICK START &nbsp; / &nbsp; 03</div><h2>用 Wireshark 打开第一包</h2>
+<div class="tag">QUICK START &nbsp; / &nbsp; 05</div><h2>用 Wireshark 打开第一包</h2>
 <div class="start">
 <div><h3>没有板卡？先看样例</h3><p>下载后直接用 Wireshark 打开，展开 Bluetooth Low Energy Link Layer，查看 6 帧 ADV_NONCONN_IND 广播。样例来自仿真，不含上面的实测连接。</p>
 <a class="btn primary" href="https://raw.githubusercontent.com/twiceand/pluto_sdr_bt_sniffer/main/examples/iio.pcap">下载仿真 PCAP <b>↓</b></a></div>
