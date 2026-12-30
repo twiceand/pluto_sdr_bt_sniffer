@@ -5,7 +5,7 @@
 
 struct scan_stream {
     struct completion started;
-    u32 original, programmed, mask, cycles;
+    u32 original, programmed, mask, cycles, session;
     int trim[3];
     int result;
 };
@@ -84,6 +84,22 @@ static int stream_slots(struct iio_dev *indio)
     WRITE_ONCE(rx->io_errors, 0);
     if (ble_snapshot(rx))
         return -EIO;
+    /* Publish the session boundary before the first hardware record.
+     * Size zero is the existing heartbeat ABI. Magic and generation are
+     * outside the PDU, and the marker consumes no FPGA sequence number. */
+    {
+        __le32 marker[BTLE_SLOT_WORDS] = {};
+        u32 id = rx->live.session + 1;
+
+        if (!id)
+            id = 1;
+        WRITE_ONCE(rx->live.session, id);
+        marker[0] = cpu_to_le32(id);
+        marker[1] = cpu_to_le32(beat[BTLE_SLOT_OFF_CH]);
+        memcpy(&marker[5], "S5RX", 4);
+        if (iio_push_to_buffers(indio, marker))
+            return -ENOBUFS;
+    }
     rx->live.result = 0;
     complete(&rx->live.started);
     while (!kthread_should_stop()) {
@@ -280,6 +296,42 @@ static ssize_t scan_test_store(struct device *dev, struct device_attribute *attr
 }
 static DEVICE_ATTR_RW(scan_test);
 
+/* Fixed RX shares the board-side lifetime, but never issues a recall.
+ * Gate ADC writes until the receiver reset and accounting baseline are
+ * complete. The scan scheduler stays idle (GO=0) for this entire path. */
+static int fixed_stream(struct iio_dev *indio)
+{
+    struct ble_rx *rx = iio_priv(indio);
+    u32 status;
+    int ret, stop;
+
+    if ((readl(rx->regs + SC_CTL) & 0xff00000f) != 0x54000000)
+        return -ENODEV;
+    ret = ble_run(rx, false);
+    if (ret)
+        return ret;
+    writel(0, rx->regs + BTLE_REG_IRQ_ENABLE);
+    writel(37 + __ffs(rx->live.mask), rx->regs + BTLE_REG_CHANNEL_SHADOW);
+    ret = ble_command(rx, BTLE_CMD_CLEAR_QUEUE) ?: ble_command(rx, BTLE_CMD_APPLY_CFG);
+    if (ret)
+        return ret;
+    writel(1, rx->regs + SC_CTL);
+    ret = readl_poll_timeout(rx->regs + SC_CTL, status,
+                             status & SC_CLOSED, 10, BLE_TIMEOUT_US);
+    ret = ret ?: ble_command(rx, BTLE_CMD_RESET_RX) ?: ble_command(rx, BTLE_CMD_CLEAR_STATS);
+    writel(0, rx->regs + SC_CTL);
+    if (ret)
+        return ret;
+    ret = ble_run(rx, true);
+    if (!ret)
+        ret = stream_slots(indio);
+    /* Capture counters before fixed-mode idle samples can overflow.
+     * The PL only accepts a new gate request once RUN has stopped. */
+    stop = ble_snapshot(rx);
+    stop = ble_run(rx, false) ?: stop;
+    return ret ?: stop;
+}
+
 /* RADIO_SESSION */
 static int scan_worker(void *arg)
 {
@@ -353,7 +405,7 @@ static ssize_t scan_stream_v2_store(struct device *dev, struct device_attribute 
     if (sysfs_streq(buf, "0")) {
         mask = ms = 0;
     } else if (sscanf(buf, "%u %u", &mask, &ms) != 2 ||
-               !mask || mask > 7 || !ms || ms > 1000) {
+               !mask || mask > 7 || (!ms && !is_power_of_2(mask)) || ms > 1000) {
         return -EINVAL;
     }
     ret = iio_device_claim_direct_mode(indio);
@@ -373,3 +425,19 @@ static ssize_t scan_stream_v2_show(struct device *dev, struct device_attribute *
     return sysfs_emit(buf, "%u\n", READ_ONCE(rx->live.mask));
 }
 static DEVICE_ATTR_RW(scan_stream_v2);
+
+static ssize_t fixed_stream_v2_show(struct device *dev, struct device_attribute *attr,
+                                    char *buf)
+{
+    return sysfs_emit(buf, "1\n");
+}
+static DEVICE_ATTR_RO(fixed_stream_v2);
+
+static ssize_t scan_stream_id_show(struct device *dev, struct device_attribute *attr,
+                                   char *buf)
+{
+    struct ble_rx *rx = iio_priv(dev_to_iio_dev(dev));
+
+    return sysfs_emit(buf, "%u\n", READ_ONCE(rx->live.session));
+}
+static DEVICE_ATTR_RO(scan_stream_id);

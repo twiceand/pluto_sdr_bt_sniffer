@@ -11,6 +11,7 @@ struct radio_session {
     char *buf;
     unsigned int selector;
     unsigned int changed;
+    bool fixed;
 };
 
 static int match_phy(struct device *dev, void *unused)
@@ -38,10 +39,13 @@ static int radio_attr(struct radio_session *s, const char *name, const char *val
             ret = e->write(s->phy, e->private, s->lo, s->buf, strlen(s->buf));
         } else if (!value && e->read) {
             ret = e->read(s->phy, e->private, s->lo, s->buf);
-            if (ret >= 0 && ret < PAGE_SIZE)
-                s->buf[ret] = 0;
-            else if (ret >= PAGE_SIZE)
+            /* Keep negative errno signed: the idle recall read returns
+             * -EINVAL and PAGE_SIZE is unsigned on this ARM kernel. */
+            if (ret < 0)
+                return ret;
+            if (ret >= PAGE_SIZE)
                 return -EOVERFLOW;
+            s->buf[ret] = 0;
         } else {
             return -EINVAL;
         }
@@ -88,6 +92,12 @@ static int prepare_rx(struct radio_session *s, struct scan_stream *live)
     ret = radio_attr(s, "frequency", NULL);
     if (ret || strscpy(s->freq, strim(s->buf), sizeof(s->freq)) < 0)
         return ret ?: -EINVAL;
+    if (!live->cycles) {
+        s->fixed = true;
+        ret = radio_attr(s, "frequency", lo[__ffs(live->mask)]);
+        msleep(10);
+        return ret;
+    }
     ret = radio_attr(s, "fastlock_save", NULL);
     if (ret || sscanf(s->buf, "%u", &s->selector) != 1 || s->selector > 7)
         return ret ?: -EIO;
@@ -127,6 +137,8 @@ static int restore_rx(struct radio_session *s)
     char selector[2] = { '0' + s->selector, 0 };
     int k, ret = 0;
 
+    if (s->fixed)
+        return radio_attr(s, "frequency", s->freq);
     if (s->changed) {
         /* Force unprepare even if the saved rate equals the cached rate. */
         ret = radio_attr(s, "frequency", "2426000000");
@@ -161,8 +173,12 @@ static int radio_run(struct iio_dev *indio)
         goto put;
     }
     ret = prepare_rx(&s, &rx->live);
-    if (!ret && !kthread_should_stop())
-        ret = scan_locked(rx, indio, rx->live.original, rx->live.programmed, rx->live.trim);
+    if (!ret && !kthread_should_stop()) {
+        if (s.fixed)
+            ret = fixed_stream(indio);
+        else
+            ret = scan_locked(rx, indio, rx->live.original, rx->live.programmed, rx->live.trim);
+    }
     cleanup = restore_rx(&s);
     ret = ret ?: cleanup;
     kfree(s.buf);
