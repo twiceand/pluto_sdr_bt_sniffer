@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Classic nanosecond PCAP with Wireshark's BLE link-layer RF pseudo-header."""
+"""Nanosecond PCAP and PCAPNG with Wireshark's BLE link-layer RF pseudo-header."""
 
 from contextlib import AbstractContextManager
 import os
@@ -15,10 +15,31 @@ _FLAGS = 0x0001 | 0x0010 | 0x0400 | 0x0800
 _HEADER = pack("<IHHIIII", 0xA1B23C4D, 2, 4, 0, 0, 65535, 256)
 
 
+def _pad(value):
+    return value + bytes(-len(value) % 4)
+
+
+def _option(code, value):
+    return pack("<HH", code, len(value)) + _pad(value)
+
+
+def _block(kind, body):
+    size = len(body) + 12
+    return pack("<II", kind, size) + body + pack("<I", size)
+
+
+def _ng_header(interface):
+    section = _block(0x0A0D0D0A, pack("<IHHq", 0x1A2B3C4D, 1, 0, -1))
+    options = _option(2, interface.encode("utf-8")) + _option(9, bytes([9])) + bytes(4)
+    return section + _block(1, pack("<HHI", 256, 0, 65535) + options)
+
+
 class PcapWriter(AbstractContextManager):
     """Create a new capture without overwriting an existing file."""
 
-    def __init__(self, path: str | Path, *, fifo=False):
+    def __init__(self, path: str | Path, *, fifo=False, interface=None):
+        self.enhanced = interface is not None or Path(path).suffix.lower() == ".pcapng"
+        self.previous = None
         if fifo:
             # Connect to an existing extcap pipe; never create or truncate it.
             fd = os.open(path, os.O_WRONLY | getattr(os, "O_BINARY", 0))
@@ -26,13 +47,13 @@ class PcapWriter(AbstractContextManager):
         else:
             self._file = open(path, "xb")
         try:
-            self._file.write(_HEADER)
+            self._file.write(_ng_header(interface or "pluto_ble") if self.enhanced else _HEADER)
             self._file.flush()
         except BaseException:
             self._file.close()
             raise
 
-    def write(self, pdu_crc: bytes, channel: int, time_ns: int) -> None:
+    def write(self, pdu_crc: bytes, channel: int, time_ns: int, *, metadata=None) -> None:
         """Record one CRC-verified, dewhitened PDU + air-order CRC at Unix time_ns."""
         if channel not in _RF_INDEX:
             raise ValueError("expected a primary advertising channel (37, 38 or 39)")
@@ -45,8 +66,25 @@ class PcapWriter(AbstractContextManager):
         # Ten-byte pseudo-header, then the LL packet beginning at the access address.
         rf = pack("<B3xIH", _RF_INDEX[channel], _ADV_AA, _FLAGS)
         packet = rf + pack("<I", _ADV_AA) + pdu_crc
-        record = pack("<IIII", seconds, nanos, len(packet), len(packet))
-        self._file.write(record + packet)
+        if not self.enhanced:
+            self._file.write(pack("<IIII", seconds, nanos, len(packet), len(packet)) + packet)
+            return
+
+        # Keep the complete RF + LL bytes standard. A versioned EPB comment
+        # carries Pluto metadata without pretending this is a Nordic device.
+        air_us = (1 + 4 + len(pdu_crc)) * 8  # LE 1M preamble + AA + PDU/CRC
+        note = f"PlutoSDR BLE v1 ch={channel} mhz={2402 + 2*_RF_INDEX[channel]} air_us={air_us}"
+        if metadata is not None and metadata.hw_ticks is not None:
+            note += (f" seq={metadata.seq} tick={metadata.hw_ticks} phase={metadata.phase}"
+                     f" epoch={metadata.epoch} drops={metadata.drops}")
+        if self.previous is not None:
+            last_time, last_air = self.previous
+            delta = time_ns - last_time
+            note += f" delta_ns={delta} gap_ns={delta - last_air * 1000}"
+        fixed = pack("<IIIII", 0, time_ns >> 32, time_ns & 0xffffffff, len(packet), len(packet))
+        body = fixed + _pad(packet) + _option(1, note.encode("ascii")) + bytes(4)
+        self._file.write(_block(6, body))
+        self.previous = time_ns, air_us
 
     def flush(self) -> None:
         self._file.flush()

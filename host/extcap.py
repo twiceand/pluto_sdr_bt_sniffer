@@ -69,11 +69,11 @@ def main(argv=None):
             parser.error("missing --fifo")
         if auto:
             source = pluto_records(None, "auto", scan_mask=args.scan_mask or 7,
-                                  dwell_ms=args.dwell_ms or 10)
+                                  dwell_ms=args.dwell_ms or 10, metadata=True)
         else:
-            source = pluto_records(None, args.channel or 37)
+            source = pluto_records(None, args.channel or 37, metadata=True)
         try:
-            with (PcapWriter(args.fifo, fifo=True) as writer,
+            with (PcapWriter(args.fifo, fifo=True, interface=args.extcap_interface) as writer,
                   toolbar(args.extcap_control_in, args.extcap_control_out) as device_filter,
                   source as stream):
                 records = binary_records(stream, None, True)

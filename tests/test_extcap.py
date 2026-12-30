@@ -48,6 +48,6 @@ class ExtcapTests(unittest.TestCase):
     def test_scan_capture(self, source, writer):
         args = ["--capture", "--extcap-interface", "pluto_ble_scan", "--fifo", "test"]
         self.assertEqual(main(args), 0)
-        source.assert_called_once_with(None, "auto", scan_mask=7, dwell_ms=10)
+        source.assert_called_once_with(None, "auto", scan_mask=7, dwell_ms=10, metadata=True)
         self.assertEqual(main(args + ["--scan-mask", "3", "--dwell-ms", "25"]), 0)
-        source.assert_called_with(None, "auto", scan_mask=3, dwell_ms=25)
+        source.assert_called_with(None, "auto", scan_mask=3, dwell_ms=25, metadata=True)

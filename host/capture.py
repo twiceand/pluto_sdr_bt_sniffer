@@ -70,13 +70,18 @@ def replay(path):
 def binary_records(source, start_ns, live):
     origin_ns = start_ns if live or start_ns is not None else 0
     for chunk in source:
-        if len(chunk) != RECORD.size:
-            raise ValueError(f"expected a {RECORD.size}-byte record, got {len(chunk)} bytes")
-        record = Record(*RECORD.unpack(chunk))
+        if isinstance(chunk, Record):
+            record = chunk
+        else:
+            if len(chunk) != RECORD.size:
+                raise ValueError(f"expected a {RECORD.size}-byte record, got {len(chunk)} bytes")
+            record = Record(*RECORD.unpack(chunk))
+        elapsed = (record.hw_ticks * 125 // 2 if record.hw_ticks is not None
+                   else record.ticks * TICK_NS)
         error = record.error()
         if origin_ns is None and not error and record.kind != STATUS:
-            origin_ns = time.time_ns() - record.ticks * TICK_NS
-        yield record, (origin_ns or 0) + record.ticks * TICK_NS, error
+            origin_ns = time.time_ns() - elapsed
+        yield record, (origin_ns or 0) + elapsed, error
 
 
 def capture(records, writer, *, live, quiet, stats, binary, device_filter=None):
@@ -84,7 +89,7 @@ def capture(records, writer, *, live, quiet, stats, binary, device_filter=None):
     unknown = 0
 
     def emit(record, stamp):
-        writer.write(record.packet, record.channel, stamp)
+        writer.write(record.packet, record.channel, stamp, metadata=record)
         stats[record.channel].packets += 1
         if record.pdu_type == CONNECT_IND:
             stats[record.channel].connect_ind += 1
@@ -152,11 +157,12 @@ def main(argv=None):
         if args.live:
             # Replaying records needs only the Python standard library.
             from .pluto import pluto_records
+            options = {"metadata": True} if args.output.suffix.lower() == ".pcapng" else {}
             if auto:
                 source = pluto_records(args.uri, "auto", duration_s=args.duration_s,
-                                       scan_mask=args.scan_mask or 7, dwell_ms=args.dwell_ms or 10)
+                                       scan_mask=args.scan_mask or 7, dwell_ms=args.dwell_ms or 10, **options)
             else:
-                source = pluto_records(args.uri, int(args.channel or 37), duration_s=args.duration_s)
+                source = pluto_records(args.uri, int(args.channel or 37), duration_s=args.duration_s, **options)
         elif args.ndjson is not None:
             source = (nullcontext(sys.stdin) if streaming
                       else open(args.ndjson, encoding="utf-8-sig"))

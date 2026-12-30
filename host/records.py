@@ -51,6 +51,10 @@ class Record:
     drops: int
     data: bytes
     reserved: bytes
+    # The normalized replay ABI has no native receiver metadata.
+    hw_ticks: int | None = None
+    phase: int | None = None
+    epoch: int | None = None
 
     @property
     def packet(self):

@@ -12,7 +12,7 @@ import time
 import traceback
 
 from doctor import choose_usb
-from .records import DATA, STATUS, RECORD, RX_BAD_CRC
+from .records import DATA, STATUS, RECORD, RX_BAD_CRC, Record
 
 LO = {37: 2_402_000_000, 38: 2_426_000_000, 39: 2_480_000_000}
 # btle_regs.h: seq, channel, CRC flags, size, best phase, ticks, epoch, PDU, pad.
@@ -50,7 +50,7 @@ class ScanPlan:
         self.previous = channel, seq, ticks, epoch
 
 
-def normalize(raw, channel, drops=0):
+def normalize(raw, channel, drops=0, *, metadata=False):
     """Bridge native 16 MHz slots to our file/host format with 10 ns ticks."""
     if len(raw) != SLOT.size:
         raise ValueError("truncated ble-adv-rx slot")
@@ -60,8 +60,10 @@ def normalize(raw, channel, drops=0):
     if isinstance(channel, ScanPlan):
         channel.observe(ch, size, seq, ticks, epoch)
     kind = STATUS if size == 0 else DATA if flags == 3 else RX_BAD_CRC
-    return RECORD.pack(1, kind, ch, size, seq, (ticks * 25 + 2) // 4,
-                       drops, data, b"\0\0")
+    values = (1, kind, ch, size, seq, (ticks * 25 + 2) // 4, drops, data, b"\0\0")
+    if metadata:
+        return Record(*values, hw_ticks=ticks, phase=phase, epoch=epoch)
+    return RECORD.pack(*values)
 
 
 def _write(attr, expected, *, tolerance_hz=0):
@@ -136,12 +138,12 @@ class SessionBoundary:
         return False
 
 
-def _stream(buf, rx, channel, duration_s=None, boundary=None):
+def _stream(buf, rx, channel, duration_s=None, boundary=None, metadata=False):
     # pylibiio 0.26 closes a buffer on its last reference. An exception in
     # refill() or in a health check can retain it via traceback frame locals,
     # keeping the device busy while tune() restores the previous channel.
     try:
-        yield from _read_slots(buf, rx, channel, duration_s, boundary)
+        yield from _read_slots(buf, rx, channel, duration_s, boundary, metadata)
     except (Exception, KeyboardInterrupt) as exc:
         traceback.clear_frames(exc.__traceback__)
         raise
@@ -149,7 +151,7 @@ def _stream(buf, rx, channel, duration_s=None, boundary=None):
         del buf
 
 
-def _read_slots(buf, rx, channel, duration_s, boundary=None):
+def _read_slots(buf, rx, channel, duration_s, boundary=None, metadata=False):
     last_check = 0.
     drops = 0
     deadline = None if duration_s is None else time.monotonic() + duration_s
@@ -170,7 +172,7 @@ def _read_slots(buf, rx, channel, duration_s, boundary=None):
         for offset in range(0, len(block), SLOT.size):
             raw = block[offset:offset + SLOT.size]
             if boundary is None or boundary.accept(raw):
-                yield normalize(raw, channel, drops)
+                yield normalize(raw, channel, drops, metadata=metadata)
         if done:
             if boundary is not None and boundary.expected is not None:
                 raise RuntimeError("no marker before scan deadline")
@@ -244,7 +246,7 @@ def arm_scan(phy, rx, plan):
 
 
 @contextmanager
-def pluto_records(uri, channel, *, duration_s=None, scan_mask=7, dwell_ms=10):
+def pluto_records(uri, channel, *, duration_s=None, scan_mask=7, dwell_ms=10, metadata=False):
     if channel == "auto":
         channel = ScanPlan(scan_mask, dwell_ms)
     elif channel not in LO:
@@ -278,7 +280,7 @@ def pluto_records(uri, channel, *, duration_s=None, scan_mask=7, dwell_ms=10):
             marker = rx.attrs.get("scan_stream_id") if managed else None
             boundary = SessionBoundary(int(marker.value)) if marker is not None else None
             buf = iio.Buffer(rx, 4, False)
-            stream = _stream(buf, rx, channel, duration_s, boundary)
+            stream = _stream(buf, rx, channel, duration_s, boundary, metadata)
             try:
                 yield stream
             finally:
