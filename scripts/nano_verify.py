@@ -72,7 +72,7 @@ def read_meta(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def check_sources(hdl=HDL, *, spi_iq=False, scan=False):
+def check_sources(hdl=HDL, *, spi_iq=False, scan=False, link=False):
     sources = hdl / "sources"
     expected = pins((sources / "system_constr.xdc").read_text())
     board = dict(line.split("=", 1) for line in
@@ -85,14 +85,23 @@ def check_sources(hdl=HDL, *, spi_iq=False, scan=False):
     for row in baseline:
         path = hdl / "b2/rtl" / row["name"]
         expected_hash = row["sha256"].lower()
-        if spi_iq and path.name in ("btle_rx_axi.v", "btle_rx_pluto_top.v"):
-            from fpga.spi_iq.build_probe import extend
+        has_spi = spi_iq and path.name in ("btle_rx_axi.v", "btle_rx_pluto_top.v")
+        link_rtl = link and path.name in ("btle_rx_capture.v", "btle_rx.v", "scramble_core.v", "crc24_core.v")
+        if has_spi or link_rtl:
             original = ROOT / "BTLE/verilog/pluto" / path.name
+            if not original.is_file():
+                original = ROOT / "BTLE/verilog" / path.name
             require(sha(original.read_bytes()) == expected_hash, "Changed BLE baseline")
-            source = extend(path.name, original.read_text(encoding="utf-8"))
-            if scan:
-                from fpga.scan.build_scan import extend_axi, extend_top
-                source = (extend_axi if path.name == "btle_rx_axi.v" else extend_top)(source)
+            source = original.read_text(encoding="utf-8")
+            if has_spi:
+                from fpga.spi_iq.build_probe import extend
+                source = extend(path.name, source)
+                if scan:
+                    from fpga.scan.build_scan import extend_axi, extend_top
+                    source = (extend_axi if path.name == "btle_rx_axi.v" else extend_top)(source)
+            if link:
+                from fpga.link.build_link import transform
+                source = transform(path.name, source)
             expected_hash = sha(source.encode())
         require(sha(path.read_bytes()) == expected_hash, f"RTL mismatch: {path.name}")
     return expected
@@ -111,11 +120,11 @@ def module_check(ram=RAM, src=ROOT / "BTLE/firmware/pluto/iio/ble_adv_rx.c"):
     return mod
 
 
-def check_fpga(hdl=HDL, *, spi_iq=False, scan=False):
+def check_fpga(hdl=HDL, *, spi_iq=False, scan=False, link=False):
     # Host setup and parser tests also run before the nested BTLE checkout.
     from compare_cdc_reports import critical_rows
 
-    expected = check_sources(hdl, spi_iq=spi_iq, scan=scan)
+    expected = check_sources(hdl, spi_iq=spi_iq, scan=scan, link=link)
     state = read_meta(hdl / "status.json")
     require(state["part"] == PART and state["stage"] == "b3_passed", "Nano B3 not ready")
     b3 = hdl / "b3"

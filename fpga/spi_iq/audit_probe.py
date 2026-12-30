@@ -40,7 +40,7 @@ def audit_probe(out, pluto, here):
     with log.open("wb") as stream:
         subprocess.run([vivado, "-mode", "batch", "-notrace", "-nojournal",
                         "-source", str(here / "audit.tcl")], cwd=folder,
-                       env=dict(os.environ, BTLE_SCAN_AUDIT="1" if out.name == "nano-scan" else "0"),
+                       env=dict(os.environ, BTLE_SCAN_AUDIT="1" if out.name in ("nano-scan", "nano-link-v2") else "0"),
                        stdout=stream, stderr=subprocess.STDOUT, check=True)
     require("BTLE_PLATFORM_NETLIST_AUDIT_PASSED" in log.read_text(errors="replace"), "Tcl audit failed")
     def lines(name):
